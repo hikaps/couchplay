@@ -479,7 +479,7 @@ bool SessionManager::loadProfile(const QString &name)
         inst.outputWidth = instGroup.readEntry("outputWidth", 960);
         inst.outputHeight = instGroup.readEntry("outputHeight", 1080);
         inst.refreshRate = instGroup.readEntry("refreshRate", 60);
-        inst.fpsLimit = instGroup.readEntry("fpsLimit", 0);
+        inst.fpsLimit = qBound(0, instGroup.readEntry("fpsLimit", 0), 240);
         inst.scalingMode = instGroup.readEntry("scalingMode", QStringLiteral("fit"));
         inst.filterMode = instGroup.readEntry("filterMode", QStringLiteral("linear"));
         // Profiles saved before launchers became optional have no key and meant Steam; an empty value means "choose at start".
@@ -829,7 +829,7 @@ void SessionManager::setInstanceConfig(int index, const QVariantMap &config)
     if (config.contains(QStringLiteral("refreshRate")))
         inst.refreshRate = config[QStringLiteral("refreshRate")].toInt();
     if (config.contains(QStringLiteral("fpsLimit")))
-        inst.fpsLimit = config[QStringLiteral("fpsLimit")].toInt();
+        inst.fpsLimit = qBound(0, config[QStringLiteral("fpsLimit")].toInt(), 240);
     if (config.contains(QStringLiteral("scalingMode")))
         inst.scalingMode = config[QStringLiteral("scalingMode")].toString();
     if (config.contains(QStringLiteral("filterMode")))

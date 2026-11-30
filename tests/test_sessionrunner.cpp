@@ -688,6 +688,7 @@ void TestSessionRunner::testFpsLimitWrapsGameCommandWithMangoHud()
              (QStringList{QStringLiteral("env"),
                           QStringLiteral("MANGOHUD=1"),
                           QStringLiteral("MANGOHUD_CONFIG=fps_limit=40,no_display"),
+                          QStringLiteral("/usr/bin/mangohud"),
                           QStringLiteral("/usr/bin/true")}));
     QCOMPARE(m_log.configs.at(1).value(QStringLiteral("gameCommand")).toStringList().value(0), QStringLiteral("/usr/bin/true"));
     m_runner->stop();

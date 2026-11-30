@@ -800,8 +800,9 @@ void SessionRunner::continueStartAfterDisplays()
             config[QStringLiteral("steamIpcAddress")] = address;
         }
         if (instConfig.fpsLimit > 0) {
-            // The cap comes from MangoHud's Vulkan layer in the game process. Set on the game only: on the whole
-            // sandbox it would also reach gamescope's mangoapp. no_display keeps the layer's own HUD hidden.
+            // The cap comes from MangoHud's layer in the game process; the mangohud launcher also preloads the OpenGL
+            // hooks. Set on the game only: on the whole sandbox it would also reach gamescope's mangoapp. no_display
+            // keeps the layer's own HUD hidden. The game follows mangohud, so env never reads its path as VAR=value.
             const QString mangohudName = QStringLiteral("mangohud");
             const QString mangohud = m_toolFinder ? m_toolFinder(mangohudName) : HostProcess::hostFindExecutable(mangohudName);
             if (mangohud.isEmpty()) {
@@ -810,7 +811,8 @@ void SessionRunner::continueStartAfterDisplays()
             } else {
                 gameCommand = QStringList{QStringLiteral("env"),
                                           QStringLiteral("MANGOHUD=1"),
-                                          QStringLiteral("MANGOHUD_CONFIG=fps_limit=%1,no_display").arg(instConfig.fpsLimit)}
+                                          QStringLiteral("MANGOHUD_CONFIG=fps_limit=%1,no_display").arg(instConfig.fpsLimit),
+                                          mangohud}
                     + gameCommand;
             }
         }
