@@ -8,6 +8,11 @@ on:
 permissions:
   contents: write
 
+# Queue runs so an older run can't finish last and overwrite a newer beta; never cancel one mid-publish
+concurrency:
+  group: beta-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   beta:
     runs-on: ubuntu-latest
