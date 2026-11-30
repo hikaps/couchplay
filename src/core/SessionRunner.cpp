@@ -788,6 +788,7 @@ void SessionRunner::continueStartAfterDisplays()
         config[QStringLiteral("scalingMode")] = instConfig.scalingMode;
         config[QStringLiteral("filterMode")] = instConfig.filterMode;
         config[QStringLiteral("borderless")] = m_settingsManager ? m_settingsManager->borderlessWindows() : false;
+        config[QStringLiteral("performanceOverlay")] = m_settingsManager ? m_settingsManager->performanceOverlay() : false;
         config[QStringLiteral("presetId")] = instConfig.presetId;
         config[QStringLiteral("launcherId")] = m_startingSnapshot.presets.at(i).launcherId;
         const LaunchCommand &command = m_startingSnapshot.launchCommands.at(i);

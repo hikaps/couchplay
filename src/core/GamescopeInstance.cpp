@@ -361,6 +361,11 @@ QStringList GamescopeInstance::buildGamescopeArgs(const QVariantMap &config)
         args << QStringLiteral("-r") << QString::number(refreshRate);
     }
 
+    // MangoHud overlay (frame rate, frametimes) as on SteamOS; gamescope starts mangoapp itself
+    if (config.value(QStringLiteral("performanceOverlay"), false).toBool()) {
+        args << QStringLiteral("--mangoapp");
+    }
+
     // Scaling mode: auto, integer, fit, fill, stretch
     QString scalingMode = config.value(QStringLiteral("scalingMode"), QStringLiteral("fit")).toString();
     if (!scalingMode.isEmpty() && scalingMode != QStringLiteral("auto")) {

@@ -34,6 +34,7 @@ void SettingsManager::loadSettings()
     m_scalingMode = gamescope.readEntry(QStringLiteral("ScalingMode"), QStringLiteral("fit"));
     m_filterMode = gamescope.readEntry(QStringLiteral("FilterMode"), QStringLiteral("linear"));
     m_borderlessWindows = gamescope.readEntry(QStringLiteral("BorderlessWindows"), true);
+    m_performanceOverlay = gamescope.readEntry(QStringLiteral("PerformanceOverlay"), false);
 
     // Streaming settings
     m_sunshinePath = config->group(QStringLiteral("Streaming")).readEntry(QStringLiteral("SunshinePath"), QString());
@@ -58,6 +59,7 @@ void SettingsManager::saveAllSettings()
     gamescope.writeEntry(QStringLiteral("ScalingMode"), m_scalingMode);
     gamescope.writeEntry(QStringLiteral("FilterMode"), m_filterMode);
     gamescope.writeEntry(QStringLiteral("BorderlessWindows"), m_borderlessWindows);
+    gamescope.writeEntry(QStringLiteral("PerformanceOverlay"), m_performanceOverlay);
 
     // Streaming settings
     config->group(QStringLiteral("Streaming")).writeEntry(QStringLiteral("SunshinePath"), m_sunshinePath);
@@ -129,6 +131,17 @@ void SettingsManager::setBorderlessWindows(bool value)
         config->group(QStringLiteral("Gamescope")).writeEntry(QStringLiteral("BorderlessWindows"), value);
         config->sync();
         Q_EMIT borderlessWindowsChanged();
+    }
+}
+
+void SettingsManager::setPerformanceOverlay(bool value)
+{
+    if (m_performanceOverlay != value) {
+        m_performanceOverlay = value;
+        KSharedConfig::Ptr config = KSharedConfig::openConfig(QStringLiteral("couchplayrc"));
+        config->group(QStringLiteral("Gamescope")).writeEntry(QStringLiteral("PerformanceOverlay"), value);
+        config->sync();
+        Q_EMIT performanceOverlayChanged();
     }
 }
 
@@ -215,6 +228,7 @@ void SettingsManager::resetToDefaults()
     m_scalingMode = QStringLiteral("fit");
     m_filterMode = QStringLiteral("linear");
     m_borderlessWindows = true;
+    m_performanceOverlay = false;
     m_sunshinePath.clear();
     m_streamEncoder = QStringLiteral("auto");
     m_ignoredDevices.clear();
@@ -227,6 +241,7 @@ void SettingsManager::resetToDefaults()
     Q_EMIT scalingModeChanged();
     Q_EMIT filterModeChanged();
     Q_EMIT borderlessWindowsChanged();
+    Q_EMIT performanceOverlayChanged();
     Q_EMIT ignoredDevicesChanged();
     Q_EMIT sunshinePathChanged();
     Q_EMIT streamEncoderChanged();

@@ -38,6 +38,7 @@ Kirigami.ScrollablePage {
     readonly property string scalingMode: settingsManager?.scalingMode ?? "fit"
     readonly property string filterMode: settingsManager?.filterMode ?? "linear"
     readonly property bool borderlessWindows: settingsManager?.borderlessWindows ?? false
+    readonly property bool performanceOverlay: settingsManager?.performanceOverlay ?? false
 
     actions: [
         Kirigami.Action {
@@ -147,6 +148,20 @@ Kirigami.ScrollablePage {
                 onToggled: if (root.settingsManager) root.settingsManager.borderlessWindows = checked
 
                 Controls.ToolTip.text: i18nc("@info:tooltip", "Disable for resizable windows with title bars")
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.delay: 1000
+            }
+
+            Controls.CheckBox {
+                id: performanceOverlayCheck
+                objectName: "checkPerformanceOverlay"
+                Kirigami.FormData.label: i18nc("@option:check", "Performance overlay")
+                Accessible.role: Accessible.CheckBox
+                Accessible.name: Kirigami.FormData.label
+                checked: root.performanceOverlay
+                onToggled: if (root.settingsManager) root.settingsManager.performanceOverlay = checked
+
+                Controls.ToolTip.text: i18nc("@info:tooltip", "Show MangoHud (frame rate, frametimes, GPU and CPU load) in each player window. Needs MangoHud installed on the host.")
                 Controls.ToolTip.visible: hovered
                 Controls.ToolTip.delay: 1000
             }

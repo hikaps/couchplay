@@ -28,6 +28,7 @@ class SettingsManager : public QObject
     Q_PROPERTY(QString scalingMode READ scalingMode WRITE setScalingMode NOTIFY scalingModeChanged)
     Q_PROPERTY(QString filterMode READ filterMode WRITE setFilterMode NOTIFY filterModeChanged)
     Q_PROPERTY(bool borderlessWindows READ borderlessWindows WRITE setBorderlessWindows NOTIFY borderlessWindowsChanged)
+    Q_PROPERTY(bool performanceOverlay READ performanceOverlay WRITE setPerformanceOverlay NOTIFY performanceOverlayChanged)
 
     // Device settings
     Q_PROPERTY(QStringList ignoredDevices READ ignoredDevices WRITE setIgnoredDevices NOTIFY ignoredDevicesChanged)
@@ -78,6 +79,13 @@ public:
     }
     void setBorderlessWindows(bool value);
 
+    /// Shows Gamescope's MangoHud overlay (--mangoapp) in every player window
+    bool performanceOverlay() const
+    {
+        return m_performanceOverlay;
+    }
+    void setPerformanceOverlay(bool value);
+
     // Device settings
     QStringList ignoredDevices() const
     {
@@ -119,6 +127,7 @@ Q_SIGNALS:
     void scalingModeChanged();
     void filterModeChanged();
     void borderlessWindowsChanged();
+    void performanceOverlayChanged();
     void ignoredDevicesChanged();
     void sunshinePathChanged();
     void streamEncoderChanged();
@@ -136,6 +145,7 @@ private:
     QString m_scalingMode = QStringLiteral("fit");
     QString m_filterMode = QStringLiteral("linear");
     bool m_borderlessWindows = true;
+    bool m_performanceOverlay = false;
 
     // Device settings
     QStringList m_ignoredDevices;
