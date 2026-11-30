@@ -231,6 +231,7 @@ bool SessionManager::saveProfile(const QString &name)
         instGroup.writeEntry("outputWidth", inst.outputWidth);
         instGroup.writeEntry("outputHeight", inst.outputHeight);
         instGroup.writeEntry("refreshRate", inst.refreshRate);
+        instGroup.writeEntry("fpsLimit", inst.fpsLimit);
         instGroup.writeEntry("scalingMode", inst.scalingMode);
         instGroup.writeEntry("filterMode", inst.filterMode);
         if (inst.gameSelection.isEmpty()) {
@@ -478,6 +479,7 @@ bool SessionManager::loadProfile(const QString &name)
         inst.outputWidth = instGroup.readEntry("outputWidth", 960);
         inst.outputHeight = instGroup.readEntry("outputHeight", 1080);
         inst.refreshRate = instGroup.readEntry("refreshRate", 60);
+        inst.fpsLimit = instGroup.readEntry("fpsLimit", 0);
         inst.scalingMode = instGroup.readEntry("scalingMode", QStringLiteral("fit"));
         inst.filterMode = instGroup.readEntry("filterMode", QStringLiteral("linear"));
         // Profiles saved before launchers became optional have no key and meant Steam; an empty value means "choose at start".
@@ -770,6 +772,7 @@ QVariantMap SessionManager::getInstanceConfig(int index) const
     map[QStringLiteral("outputWidth")] = inst.outputWidth;
     map[QStringLiteral("outputHeight")] = inst.outputHeight;
     map[QStringLiteral("refreshRate")] = inst.refreshRate;
+    map[QStringLiteral("fpsLimit")] = inst.fpsLimit;
     map[QStringLiteral("scalingMode")] = inst.scalingMode;
     map[QStringLiteral("filterMode")] = inst.filterMode;
     map[QStringLiteral("gameSelection")] = inst.gameSelectionAsVariant();
@@ -825,6 +828,8 @@ void SessionManager::setInstanceConfig(int index, const QVariantMap &config)
         inst.outputHeight = config[QStringLiteral("outputHeight")].toInt();
     if (config.contains(QStringLiteral("refreshRate")))
         inst.refreshRate = config[QStringLiteral("refreshRate")].toInt();
+    if (config.contains(QStringLiteral("fpsLimit")))
+        inst.fpsLimit = config[QStringLiteral("fpsLimit")].toInt();
     if (config.contains(QStringLiteral("scalingMode")))
         inst.scalingMode = config[QStringLiteral("scalingMode")].toString();
     if (config.contains(QStringLiteral("filterMode")))

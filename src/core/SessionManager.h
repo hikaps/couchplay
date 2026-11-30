@@ -30,6 +30,7 @@ struct InstanceConfig {
     Q_PROPERTY(int outputWidth MEMBER outputWidth)
     Q_PROPERTY(int outputHeight MEMBER outputHeight)
     Q_PROPERTY(int refreshRate MEMBER refreshRate)
+    Q_PROPERTY(int fpsLimit MEMBER fpsLimit)
     Q_PROPERTY(QString scalingMode MEMBER scalingMode)
     Q_PROPERTY(QString filterMode MEMBER filterMode)
     Q_PROPERTY(QList<int> devices MEMBER devices)
@@ -53,6 +54,7 @@ public:
     int outputWidth = 960;
     int outputHeight = 1080;
     int refreshRate = 60;
+    int fpsLimit = 0; // Frames per second cap for the game; 0 = no limit (needs MangoHud on the host)
     QString scalingMode = QStringLiteral("fit");
     QString filterMode = QStringLiteral("linear");
     QList<int> devices; // Runtime: current event numbers

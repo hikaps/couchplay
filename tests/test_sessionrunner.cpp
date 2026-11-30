@@ -248,6 +248,8 @@ private Q_SLOTS:
 
     // Launch config and pad forwarders
     void testLaunchConfigCarriesPlayerHomeAndPad();
+    void testFpsLimitWrapsGameCommandWithMangoHud();
+    void testFpsLimitWithoutMangoHudWarnsAndRunsUncapped();
     void testPadForwarderFailureAbortsStartup();
     void testTeardownStopsPadForwarders();
     void testPhysicalInstanceAudioDeviceRoutesOnlyThatPlayer();
@@ -672,6 +674,39 @@ void TestSessionRunner::testLaunchConfigCarriesPlayerHomeAndPad()
         QCOMPARE(config.value(QStringLiteral("padNode")).toString(), QStringLiteral("/dev/input/event80%1").arg(i + 1));
         QCOMPARE(config.value(QStringLiteral("gameCommand")).toStringList().value(0), QStringLiteral("/usr/bin/true"));
     }
+    m_runner->stop();
+}
+
+void TestSessionRunner::testFpsLimitWrapsGameCommandWithMangoHud()
+{
+    twoPlayerPreset(QStringLiteral("Fps limit"));
+    m_sessionManager->setInstanceConfig(0, {{QStringLiteral("fpsLimit"), 40}});
+
+    QVERIFY(m_runner->start());
+    QCOMPARE(m_log.configs.size(), 2);
+    QCOMPARE(m_log.configs.at(0).value(QStringLiteral("gameCommand")).toStringList(),
+             (QStringList{QStringLiteral("env"),
+                          QStringLiteral("MANGOHUD=1"),
+                          QStringLiteral("MANGOHUD_CONFIG=fps_limit=40,no_display"),
+                          QStringLiteral("/usr/bin/true")}));
+    QCOMPARE(m_log.configs.at(1).value(QStringLiteral("gameCommand")).toStringList().value(0), QStringLiteral("/usr/bin/true"));
+    m_runner->stop();
+}
+
+void TestSessionRunner::testFpsLimitWithoutMangoHudWarnsAndRunsUncapped()
+{
+    twoPlayerPreset(QStringLiteral("Fps limit missing"));
+    m_runner->setToolFinderForTesting([](const QString &name) {
+        return name == QStringLiteral("mangohud") ? QString() : QStringLiteral("/usr/bin/") + name;
+    });
+    m_sessionManager->setInstanceConfig(1, {{QStringLiteral("fpsLimit"), 30}});
+    QSignalSpy errorSpy(m_runner, &SessionRunner::errorOccurred);
+
+    QVERIFY(m_runner->start());
+    QCOMPARE(m_log.configs.size(), 2);
+    QCOMPARE(m_log.configs.at(1).value(QStringLiteral("gameCommand")).toStringList().value(0), QStringLiteral("/usr/bin/true"));
+    QCOMPARE(errorSpy.count(), 1);
+    QVERIFY(errorSpy.first().constFirst().toString().contains(QStringLiteral("player 2")));
     m_runner->stop();
 }
 
