@@ -800,6 +800,23 @@ void SessionRunner::continueStartAfterDisplays()
             const QString address = QStringLiteral("127.0.0.1:%1").arg(steamIpcPorts.at(nextSteamIpcPort++));
             config[QStringLiteral("steamIpcAddress")] = address;
         }
+        if (instConfig.fpsLimit > 0) {
+            // The cap comes from MangoHud's layer in the game process; the mangohud launcher also preloads the OpenGL
+            // hooks. Set on the game only: on the whole sandbox it would also reach gamescope's mangoapp. no_display
+            // keeps the layer's own HUD hidden. The game follows mangohud, so env never reads its path as VAR=value.
+            const QString mangohudName = QStringLiteral("mangohud");
+            const QString mangohud = m_toolFinder ? m_toolFinder(mangohudName) : HostProcess::hostFindExecutable(mangohudName);
+            if (mangohud.isEmpty()) {
+                Q_EMIT errorOccurred(
+                    QStringLiteral("MangoHud is not installed on the host, so the FPS limit for player %1 was ignored").arg(i + 1));
+            } else {
+                gameCommand = QStringList{QStringLiteral("env"),
+                                          QStringLiteral("MANGOHUD=1"),
+                                          QStringLiteral("MANGOHUD_CONFIG=fps_limit=%1,no_display").arg(instConfig.fpsLimit),
+                                          mangohud}
+                    + gameCommand;
+            }
+        }
         config[QStringLiteral("gameCommand")] = QVariant::fromValue(gameCommand);
         config[QStringLiteral("workingDirectory")] = command.workingDirectory;
 
