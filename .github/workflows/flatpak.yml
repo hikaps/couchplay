@@ -10,6 +10,11 @@ on:
 permissions:
   contents: write
 
+# Queue runs so an older run can't finish last and overwrite a newer beta; never cancel one mid-publish
+concurrency:
+  group: flatpak-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   flatpak:
     runs-on: ubuntu-24.04
