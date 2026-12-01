@@ -82,7 +82,11 @@ void TestPlayerReport::listsStoredPlayerData()
     QDir().mkpath(steam + QStringLiteral("/userdata/456"));
     QDir().mkpath(steam + QStringLiteral("/steamapps/compatdata/440/pfx"));
     QDir().mkpath(steam + QStringLiteral("/steamapps/compatdata/570"));
-    QDir().mkpath(home + QStringLiteral("/Games/Heroic/Prefixes/default/SomeGame"));
+    QDir().mkpath(home + QStringLiteral("/Games/Heroic/Prefixes/default/SomeGame/drive_c"));
+    QDir().mkpath(home + QStringLiteral("/Games/Heroic/Prefixes/default/NotAPrefix"));
+    QDir().mkpath(home + QStringLiteral("/Games/LutrisGame/drive_c"));
+    QDir().mkpath(home + QStringLiteral("/Games/PlainGameFolder"));
+    QDir().mkpath(home + QStringLiteral("/.local/share/bottles/bottles/MyBottle/drive_c"));
     const QString layer = PlayerStore::layerDir(QStringLiteral("couch2"), QStringLiteral("/lib/one"));
     QDir().mkpath(layer + QStringLiteral("/upper/common"));
     touch(layer + QStringLiteral("/upper/file"));
@@ -119,9 +123,19 @@ void TestPlayerReport::listsStoredPlayerData()
     QVERIFY(QDateTime::fromString(prefixes.at(0).toObject().value(QStringLiteral("modified")).toString(), Qt::ISODate)
                 .isValid());
 
-    const QJsonArray heroic = p.value(QStringLiteral("heroic")).toObject().value(QStringLiteral("prefixes")).toArray();
-    QCOMPARE(heroic.size(), 1);
-    QCOMPARE(heroic.at(0).toObject().value(QStringLiteral("name")).toString(), QStringLiteral("SomeGame"));
+    const QJsonObject launchers = p.value(QStringLiteral("launchers")).toObject();
+    const auto prefixNames = [&](const QString &launcher) {
+        QStringList names;
+        for (const QJsonValue &prefix : launchers.value(launcher).toObject().value(QStringLiteral("prefixes")).toArray()) {
+            names << prefix.toObject().value(QStringLiteral("name")).toString();
+        }
+        return names;
+    };
+    QCOMPARE(prefixNames(QStringLiteral("heroic")), QStringList{QStringLiteral("SomeGame")});
+    QCOMPARE(prefixNames(QStringLiteral("lutris")), QStringList{QStringLiteral("LutrisGame")});
+    QCOMPARE(prefixNames(QStringLiteral("bottles")), QStringList{QStringLiteral("MyBottle")});
+    QVERIFY(launchers.value(QStringLiteral("bottles")).toObject().value(QStringLiteral("exists")).toBool());
+    QVERIFY(!launchers.value(QStringLiteral("heroic")).toObject().value(QStringLiteral("exists")).toBool());
 
     const QJsonArray layers = p.value(QStringLiteral("layers")).toArray();
     QCOMPARE(layers.size(), 1);
@@ -146,7 +160,12 @@ void TestPlayerReport::bareNewPlayerShowsNothingStored()
     QVERIFY(!steam.value(QStringLiteral("exists")).toBool());
     QVERIFY(steam.value(QStringLiteral("accounts")).toArray().isEmpty());
     QVERIFY(steam.value(QStringLiteral("protonPrefixes")).toArray().isEmpty());
-    QVERIFY(p.value(QStringLiteral("heroic")).toObject().value(QStringLiteral("prefixes")).toArray().isEmpty());
+    const QJsonObject launchers = p.value(QStringLiteral("launchers")).toObject();
+    for (const QString &launcher : launchers.keys()) {
+        QVERIFY(!launchers.value(launcher).toObject().value(QStringLiteral("exists")).toBool());
+        QVERIFY(launchers.value(launcher).toObject().value(QStringLiteral("prefixes")).toArray().isEmpty());
+    }
+    QCOMPARE(launchers.size(), 3);
     QVERIFY(p.value(QStringLiteral("layers")).toArray().isEmpty());
     const QJsonObject sunshine = p.value(QStringLiteral("sunshine")).toObject();
     QVERIFY(!sunshine.value(QStringLiteral("exists")).toBool());

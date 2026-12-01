@@ -52,17 +52,41 @@ QJsonObject describeSteam(const QString &home)
     };
 }
 
-QJsonObject describeHeroic(const QString &home)
+// Launchers keep Wine prefixes in different places. Only a directory with drive_c counts as a prefix, so game
+// folders that merely share the parent (Lutris installs into ~/Games/<game>) are not listed.
+QJsonObject describeLauncher(const QString &dataDir, const QStringList &prefixParents)
 {
     QJsonArray prefixes;
-    for (const QFileInfo &prefix : subDirs(home + QStringLiteral("/Games/Heroic/Prefixes/default"))) {
-        prefixes.append(QJsonObject{
-            {QStringLiteral("name"), prefix.fileName()},
-            {QStringLiteral("path"), prefix.filePath()},
-            {QStringLiteral("modified"), modified(prefix)},
-        });
+    for (const QString &parent : prefixParents) {
+        for (const QFileInfo &prefix : subDirs(parent)) {
+            if (!QFileInfo(prefix.filePath() + QStringLiteral("/drive_c")).isDir()) {
+                continue;
+            }
+            prefixes.append(QJsonObject{
+                {QStringLiteral("name"), prefix.fileName()},
+                {QStringLiteral("path"), prefix.filePath()},
+                {QStringLiteral("modified"), modified(prefix)},
+            });
+        }
     }
-    return {{QStringLiteral("prefixes"), prefixes}};
+    return {
+        {QStringLiteral("dataDir"), dataDir},
+        {QStringLiteral("exists"), QFileInfo(dataDir).isDir()},
+        {QStringLiteral("prefixes"), prefixes},
+    };
+}
+
+QJsonObject describeLaunchers(const QString &home)
+{
+    const QString bottles = home + QStringLiteral("/.local/share/bottles");
+    return {
+        {QStringLiteral("heroic"),
+         describeLauncher(home + QStringLiteral("/.config/heroic"),
+                          {home + QStringLiteral("/Games/Heroic/Prefixes/default")})},
+        {QStringLiteral("lutris"),
+         describeLauncher(home + QStringLiteral("/.local/share/lutris"), {home + QStringLiteral("/Games")})},
+        {QStringLiteral("bottles"), describeLauncher(bottles, {bottles + QStringLiteral("/bottles")})},
+    };
 }
 
 QJsonArray describeLayers(const QString &playerDir)
@@ -107,7 +131,7 @@ QJsonObject PlayerReport::build(const QStringList &names)
             {QStringLiteral("home"), home},
             {QStringLiteral("homeExists"), QFileInfo(home).isDir()},
             {QStringLiteral("steam"), describeSteam(home)},
-            {QStringLiteral("heroic"), describeHeroic(home)},
+            {QStringLiteral("launchers"), describeLaunchers(home)},
             {QStringLiteral("layers"), describeLayers(root + QLatin1Char('/') + name)},
             {QStringLiteral("sunshine"), describeSunshine(name)},
         });

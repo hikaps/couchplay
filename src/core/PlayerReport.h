@@ -17,7 +17,8 @@
  *       "steam": { "root": str, "exists": bool,
  *                  "accounts": [ { "id": str, "shortcutsVdf": bool } ],
  *                  "protonPrefixes": [ { "appId": str, "path": str, "hasPfx": bool, "modified": ISO-8601 UTC } ] },
- *       "heroic": { "prefixes": [ { "name": str, "path": str, "modified": ISO-8601 UTC } ] },
+ *       "launchers": { "heroic" | "lutris" | "bottles": { "dataDir": str, "exists": bool,
+ *                      "prefixes": [ { "name": str, "path": str, "modified": ISO-8601 UTC } ] } },
  *       "layers": [ { "key": str, "path": str, "upperEntries": int } ],
  *       "sunshine": { "stateDir": str, "exists": bool, "pairedClients": int } } ] }
  *
