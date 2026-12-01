@@ -38,6 +38,7 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QTextStream>
+#include <cstdio>
 #include <QDateTime>
 #include <QStandardPaths>
 #include <QWindow>
@@ -70,26 +71,37 @@ void couchplayMessageHandler(QtMsgType type, const QMessageLogContext &context, 
 
 // --player-info: print what is stored for players as JSON (schema in PlayerReport.h) and exit, so other tools can use
 // it. Paths are real, not masked. It needs no GUI, so it also works over SSH and next to a running CouchPlay.
-static int printPlayerInfo(int &argc, char **argv, const QString &which)
+static int printPlayerInfo(int &argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("hikaps"));
     QCoreApplication::setOrganizationDomain(QStringLiteral("github.com"));
     QCoreApplication::setApplicationName(QStringLiteral("CouchPlay"));
 
+    QString parseError;
+    const QStringList arguments = QStringList{QStringLiteral("couchplay")} + app.arguments().mid(1);
+    const CommandLineRequest request = CommandLineOptions::parse(arguments, &parseError);
+    if (!parseError.isEmpty()) {
+        QTextStream(stderr) << parseError << '\n';
+        return 2;
+    }
+
     PlayerStore store;
     QStringList names = store.players();
-    if (which != QStringLiteral("all")) {
-        if (!store.exists(which)) {
+    if (request.playerInfo != QStringLiteral("all")) {
+        if (!store.exists(request.playerInfo)) {
             const QString known = names.isEmpty() ? QStringLiteral("none") : names.join(QStringLiteral(", "));
-            QTextStream(stderr) << QStringLiteral("No player named \"%1\". Players: %2\n").arg(which, known);
+            QTextStream(stderr) << QStringLiteral("No player named \"%1\". Players: %2\n").arg(request.playerInfo, known);
             return 1;
         }
-        names = {which};
+        names = {request.playerInfo};
     }
-    QFile out;
-    out.open(stdout, QIODevice::WriteOnly);
-    out.write(QJsonDocument(PlayerReport::build(names)).toJson(QJsonDocument::Indented));
+    const QByteArray json = QJsonDocument(PlayerReport::build(names)).toJson(QJsonDocument::Indented);
+    if (std::fwrite(json.constData(), 1, static_cast<size_t>(json.size()), stdout) != static_cast<size_t>(json.size())
+        || std::fflush(stdout) != 0) {
+        QTextStream(stderr) << "Could not write the report to stdout\n";
+        return 1;
+    }
     return 0;
 }
 
@@ -97,15 +109,11 @@ int main(int argc, char *argv[])
 {
     s_originalHandler = qInstallMessageHandler(couchplayMessageHandler);
 
-    {
-        QStringList rawArguments;
-        for (int i = 0; i < argc; ++i) {
-            rawArguments << QString::fromLocal8Bit(argv[i]);
-        }
-        QString ignored; // a bad command line is reported by the normal path below
-        const CommandLineRequest early = CommandLineOptions::parse(rawArguments, &ignored);
-        if (!early.playerInfo.isEmpty()) {
-            return printPlayerInfo(argc, argv, early.playerInfo);
+    // Decided on the raw argv, before any GUI setup, so the command never needs a display; a bad command line is
+    // reported by printPlayerInfo itself.
+    for (int i = 1; i < argc; ++i) {
+        if (qstrcmp(argv[i], "--player-info") == 0) {
+            return printPlayerInfo(argc, argv);
         }
     }
 
@@ -141,8 +149,8 @@ int main(int argc, char *argv[])
                       QStringLiteral("Launcher for players without one: a launcher name or id from Settings"),
                       QStringLiteral("name-or-id")});
     parser.addOption({QStringLiteral("player-info"),
-                      QStringLiteral("Print what is stored for a player (home, Steam and Heroic prefixes, library layers, "
-                                     "Sunshine state) as JSON and exit"),
+                      QStringLiteral("Print what is stored for a player (home, Steam prefixes, Wine prefixes of Heroic, "
+                                     "Lutris and Bottles, library layers, Sunshine state) as JSON and exit"),
                       QStringLiteral("name|all")});
     parser.process(app);
 

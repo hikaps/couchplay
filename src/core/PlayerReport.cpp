@@ -16,7 +16,7 @@ namespace
 {
 QFileInfoList subDirs(const QString &path)
 {
-    return QDir(path).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    return QDir(path).entryInfoList(QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot, QDir::Name);
 }
 
 QString modified(const QFileInfo &info)

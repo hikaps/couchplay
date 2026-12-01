@@ -85,6 +85,7 @@ void TestPlayerReport::listsStoredPlayerData()
     QDir().mkpath(home + QStringLiteral("/Games/Heroic/Prefixes/default/SomeGame/drive_c"));
     QDir().mkpath(home + QStringLiteral("/Games/Heroic/Prefixes/default/NotAPrefix"));
     QDir().mkpath(home + QStringLiteral("/Games/LutrisGame/drive_c"));
+    QDir().mkpath(home + QStringLiteral("/Games/.HiddenGame/drive_c"));
     QDir().mkpath(home + QStringLiteral("/Games/PlainGameFolder"));
     QDir().mkpath(home + QStringLiteral("/.local/share/bottles/bottles/MyBottle/drive_c"));
     const QString layer = PlayerStore::layerDir(QStringLiteral("couch2"), QStringLiteral("/lib/one"));
@@ -132,7 +133,7 @@ void TestPlayerReport::listsStoredPlayerData()
         return names;
     };
     QCOMPARE(prefixNames(QStringLiteral("heroic")), QStringList{QStringLiteral("SomeGame")});
-    QCOMPARE(prefixNames(QStringLiteral("lutris")), QStringList{QStringLiteral("LutrisGame")});
+    QCOMPARE(prefixNames(QStringLiteral("lutris")), (QStringList{QStringLiteral(".HiddenGame"), QStringLiteral("LutrisGame")}));
     QCOMPARE(prefixNames(QStringLiteral("bottles")), QStringList{QStringLiteral("MyBottle")});
     QVERIFY(launchers.value(QStringLiteral("bottles")).toObject().value(QStringLiteral("exists")).toBool());
     QVERIFY(!launchers.value(QStringLiteral("heroic")).toObject().value(QStringLiteral("exists")).toBool());
