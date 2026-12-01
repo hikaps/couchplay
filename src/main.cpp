@@ -32,6 +32,8 @@
 #include "core/CommandLineBridge.h"
 #include "core/CommandLineOptions.h"
 #include "core/SignalBridge.h"
+#include "core/PlayerReport.h"
+#include "core/PlayerStore.h"
 
 #include <QFile>
 #include <QTextStream>
@@ -65,9 +67,48 @@ void couchplayMessageHandler(QtMsgType type, const QMessageLogContext &context, 
     }
 }
 
+// --player-info: print what is stored for players and exit. It runs before the GUI exists, so it also works over SSH
+// and next to a running CouchPlay. The output is masked like the logs, because it gets pasted into issues.
+static int printPlayerInfo(int &argc, char **argv, const QString &which)
+{
+    QCoreApplication app(argc, argv);
+    QCoreApplication::setOrganizationName(QStringLiteral("hikaps"));
+    QCoreApplication::setOrganizationDomain(QStringLiteral("github.com"));
+    QCoreApplication::setApplicationName(QStringLiteral("CouchPlay"));
+
+    const bool raw = qEnvironmentVariableIntValue("COUCHPLAY_LOG_RAW") != 0;
+    const auto clean = [raw](const QString &text) { return raw ? text : LogRedactor::redact(text); };
+
+    PlayerStore store; // also tells the redactor the player names
+    QStringList names = store.players();
+    if (which != QStringLiteral("all")) {
+        if (!store.exists(which)) {
+            const QString known = names.isEmpty() ? QStringLiteral("none") : names.join(QStringLiteral(", "));
+            QTextStream(stderr) << clean(QStringLiteral("No player named \"%1\". Players: %2\n").arg(which, known));
+            return 1;
+        }
+        names = {which};
+    }
+    QTextStream(stdout) << clean(PlayerReport::build(names));
+    return 0;
+}
+
 int main(int argc, char *argv[])
 {
     s_originalHandler = qInstallMessageHandler(couchplayMessageHandler);
+
+    {
+        QStringList rawArguments;
+        for (int i = 0; i < argc; ++i) {
+            rawArguments << QString::fromLocal8Bit(argv[i]);
+        }
+        QString ignored; // a bad command line is reported by the normal path below
+        const CommandLineRequest early = CommandLineOptions::parse(rawArguments, &ignored);
+        if (!early.playerInfo.isEmpty()) {
+            return printPlayerInfo(argc, argv, early.playerInfo);
+        }
+    }
+
     KIconTheme::initTheme();
 
     QApplication app(argc, argv);
@@ -99,6 +140,10 @@ int main(int argc, char *argv[])
     parser.addOption({QStringLiteral("launcher"),
                       QStringLiteral("Launcher for players without one: a launcher name or id from Settings"),
                       QStringLiteral("name-or-id")});
+    parser.addOption({QStringLiteral("player-info"),
+                      QStringLiteral("Print what is stored for a player (home, Steam and Heroic prefixes, library layers, "
+                                     "Sunshine state) and exit; personal data is masked unless COUCHPLAY_LOG_RAW=1"),
+                      QStringLiteral("name|all")});
     parser.process(app);
 
     QString parseError;

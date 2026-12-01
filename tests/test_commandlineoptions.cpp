@@ -186,6 +186,36 @@ private Q_SLOTS:
         }
     }
 
+    void testPlayerInfo()
+    {
+        const auto parse = [](const QStringList &args, QString *error) {
+            return CommandLineOptions::parse(QStringList{QStringLiteral("couchplay")} + args, error);
+        };
+        QString error;
+        CommandLineRequest request = parse({QStringLiteral("--player-info"), QStringLiteral("couch2")}, &error);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QCOMPARE(request.playerInfo, QStringLiteral("couch2"));
+        QVERIFY(!request.requested());
+
+        request = parse({QStringLiteral("--player-info"), QStringLiteral("all")}, &error);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QCOMPARE(request.playerInfo, QStringLiteral("all"));
+
+        const QList<QStringList> invalid = {
+            {QStringLiteral("--player-info")},
+            {QStringLiteral("--player-info"), QStringLiteral("--start")},
+            {QStringLiteral("--player-info"), QStringLiteral("a"), QStringLiteral("--player-info"), QStringLiteral("b")},
+            {QStringLiteral("--player-info"), QStringLiteral("a"), QStringLiteral("--profile"), QStringLiteral("P")},
+            {QStringLiteral("--player-info"), QStringLiteral("a"), QStringLiteral("--quick"), QStringLiteral("2"),
+             QStringLiteral("--launcher"), QStringLiteral("steam")},
+        };
+        for (const QStringList &args : invalid) {
+            error.clear();
+            QVERIFY2(parse(args, &error).playerInfo.isEmpty(), qPrintable(args.join(QLatin1Char(' '))));
+            QVERIFY2(!error.isEmpty(), qPrintable(args.join(QLatin1Char(' '))));
+        }
+    }
+
     void testForwardedArgumentList()
     {
         QString error;

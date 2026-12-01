@@ -76,6 +76,8 @@ set(TEST_MANAGER_SOURCES
     ../src/core/UpdateChecker.h
     ../src/core/PlayerStore.cpp
     ../src/core/PlayerStore.h
+    ../src/core/PlayerReport.cpp
+    ../src/core/PlayerReport.h
     ../src/core/HostStatus.cpp
     ../src/core/HostStatus.h
     ../src/core/PlayerFiles.cpp
@@ -161,6 +163,7 @@ add_couchplay_test(test_updatechecker)
 add_couchplay_test(test_virtualdisplaymanager)
 add_couchplay_test(test_sandboxcommand)
 add_couchplay_test(test_playerstore)
+add_couchplay_test(test_playerreport)
 add_couchplay_test(test_playerfiles)
 add_couchplay_test(test_hoststatus)
 add_couchplay_test(test_logging)
