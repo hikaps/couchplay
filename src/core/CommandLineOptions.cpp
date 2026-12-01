@@ -121,6 +121,10 @@ CommandLineRequest CommandLineOptions::parse(const QStringList &arguments, QStri
                 fail(QStringLiteral("-- requires a command to run"));
                 return {};
             }
+            if (request.command.constFirst().contains(QLatin1Char('='))) {
+                fail(QStringLiteral("The program after -- cannot contain '=' (env would read it as a variable)"));
+                return {};
+            }
             break;
         } else if (argument == QStringLiteral("--env")) {
             static const QRegularExpression assignment(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*="));

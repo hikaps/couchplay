@@ -3,6 +3,8 @@
 
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QDebug>
 #include <QDir>
 #include <QIcon>
@@ -16,6 +18,7 @@
 #include <KDBusService>
 #include <KLocalizedString>
 
+#include <vector>
 #include <memory>
 
 #include "couchplay-version.h"
@@ -105,6 +108,30 @@ static int printPlayerInfo(int &argc, char **argv)
     return 0;
 }
 
+namespace
+{
+const QByteArray s_commandMarker = QByteArrayLiteral("--couchplay-command=");
+
+// Qt consumes options such as -platform anywhere in argv, even after "--", so the words of a command after "--" reach
+// QApplication (and the D-Bus forwarding of a second instance) as one opaque JSON argument; this puts them back.
+QStringList expandCommandArgument(const QStringList &arguments)
+{
+    QStringList expanded;
+    for (const QString &argument : arguments) {
+        if (!argument.startsWith(QString::fromLatin1(s_commandMarker))) {
+            expanded.append(argument);
+            continue;
+        }
+        expanded.append(QStringLiteral("--"));
+        const QJsonDocument document = QJsonDocument::fromJson(argument.mid(s_commandMarker.size()).toUtf8());
+        for (const QJsonValue &word : document.array()) {
+            expanded.append(word.toString());
+        }
+    }
+    return expanded;
+}
+} // namespace
+
 int main(int argc, char *argv[])
 {
     s_originalHandler = qInstallMessageHandler(couchplayMessageHandler);
@@ -119,7 +146,30 @@ int main(int argc, char *argv[])
 
     KIconTheme::initTheme();
 
-    QApplication app(argc, argv);
+    std::vector<QByteArray> packedStorage;
+    std::vector<char *> packedArgv;
+    int qtArgc = argc;
+    char **qtArgv = argv;
+    int separator = 1;
+    while (separator < argc && qstrcmp(argv[separator], "--") != 0) {
+        ++separator;
+    }
+    if (separator + 1 < argc) {
+        QStringList command;
+        for (int i = separator + 1; i < argc; ++i) {
+            command.append(QString::fromLocal8Bit(argv[i]));
+        }
+        packedStorage.push_back(s_commandMarker + QJsonDocument(QJsonArray::fromStringList(command)).toJson(QJsonDocument::Compact));
+        for (int i = 0; i < separator; ++i) {
+            packedArgv.push_back(argv[i]);
+        }
+        packedArgv.push_back(packedStorage.front().data());
+        packedArgv.push_back(nullptr);
+        qtArgc = static_cast<int>(packedArgv.size()) - 1;
+        qtArgv = packedArgv.data();
+    }
+
+    QApplication app(qtArgc, qtArgv);
     KLocalizedString::setApplicationDomain("couchplay");
     QApplication::setOrganizationName(QStringLiteral("hikaps"));
     QApplication::setOrganizationDomain(QStringLiteral("github.com"));
@@ -163,10 +213,10 @@ int main(int argc, char *argv[])
                       QStringLiteral("Print what is stored for a player (home, Steam prefixes, Wine prefixes of Heroic, "
                                      "Lutris and Bottles, library layers, Sunshine state) as JSON and exit"),
                       QStringLiteral("name|all")});
-    parser.process(app);
+    parser.process(expandCommandArgument(app.arguments()));
 
     QString parseError;
-    const CommandLineRequest initialRequest = CommandLineOptions::parse(app.arguments(), &parseError);
+    const CommandLineRequest initialRequest = CommandLineOptions::parse(expandCommandArgument(app.arguments()), &parseError);
     if (!parseError.isEmpty()) {
         qCritical().noquote() << parseError;
         return 2;
@@ -237,7 +287,7 @@ int main(int argc, char *argv[])
                              return;
                          }
                          QString forwardedError;
-                         const CommandLineRequest request = CommandLineOptions::parse(arguments, &forwardedError);
+                         const CommandLineRequest request = CommandLineOptions::parse(expandCommandArgument(arguments), &forwardedError);
                          if (!forwardedError.isEmpty()) {
                              qWarning().noquote() << forwardedError;
                              service.setExitValue(2);

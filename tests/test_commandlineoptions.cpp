@@ -207,6 +207,7 @@ private Q_SLOTS:
         QCOMPARE(request.commandVariant().value(QStringLiteral("argv")).toStringList(), request.command);
 
         const QList<QStringList> invalid = {
+            {QStringLiteral("--quick"), QStringLiteral("2"), QStringLiteral("--"), QStringLiteral("/opt/a=b/run")},
             {QStringLiteral("--quick"), QStringLiteral("2"), QStringLiteral("--")},
             {QStringLiteral("--quick"), QStringLiteral("2"), QStringLiteral("--"), QString()},
             {QStringLiteral("--"), QStringLiteral("game")},
