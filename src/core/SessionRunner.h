@@ -73,6 +73,7 @@ class SessionRunner : public QObject
     Q_PROPERTY(bool skipPairingCheck READ skipPairingCheck WRITE setSkipPairingCheck NOTIFY skipPairingCheckChanged)
     Q_PROPERTY(QVariantMap gameOverride READ gameOverride WRITE setGameOverride NOTIFY gameOverrideChanged)
     Q_PROPERTY(QString launcherOverride READ launcherOverride WRITE setLauncherOverride NOTIFY launcherOverrideChanged)
+    Q_PROPERTY(QVariantMap commandOverride READ commandOverride WRITE setCommandOverride NOTIFY commandOverrideChanged)
 
 public:
     explicit SessionRunner(QObject *parent = nullptr);
@@ -222,6 +223,17 @@ public:
     void setLauncherOverride(const QString &launcher);
 
     /**
+     * --quick ... -- COMMAND: a program to run for every player instead of a launcher, for the next start() only;
+     * never saved. Keys: "argv" (program and arguments), "env" (KEY=VALUE list), "cwd" (working directory).
+     * An empty map means no command.
+     */
+    QVariantMap commandOverride() const
+    {
+        return m_commandOverride;
+    }
+    void setCommandOverride(const QVariantMap &command);
+
+    /**
      * Fills players without a launcher from @p launcher (preset id, else exact preset name, case-insensitive) or,
      * without it, from @p game's launcher (built-in preset ids equal launcher ids), then gives @p game to every
      * player whose launcher matches it. Returns an error message, or an empty string on success.
@@ -289,6 +301,7 @@ Q_SIGNALS:
     void skipPairingCheckChanged();
     void gameOverrideChanged();
     void launcherOverrideChanged();
+    void commandOverrideChanged();
     void errorOccurred(const QString &message);
     // A Steam tool on the host has an update pending, so start() declined to begin; startIgnoringStaleTools() goes ahead.
     void staleToolsDetected(const QStringList &tools);
@@ -382,6 +395,7 @@ private:
     bool m_ignoreStaleTools = false;
     GameSelection m_gameOverride; // --game: replaces the game of players whose launcher matches, for the next start() only
     QString m_launcherOverride; // --launcher: preset id or name for players without a launcher, for the next start() only
+    QVariantMap m_commandOverride; // --quick ... -- COMMAND: replaces every player's launcher, for the next start() only
     StreamAudio m_streamAudio;
     QSet<int> m_pendingDisplays;
     QHash<int, QString> m_virtualOutputNames;

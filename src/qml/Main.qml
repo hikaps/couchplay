@@ -23,6 +23,7 @@ Kirigami.ApplicationWindow {
     property var startupGame: ({})
     property int startupQuickPlayers: 0
     property string startupLauncher: ""
+    property var startupCommand: ({})
     property bool initialRequestPending: false
     property bool exitOnStartupFailure: false
     property bool exitAfterActiveSession: false
@@ -46,7 +47,7 @@ Kirigami.ApplicationWindow {
         return true
     }
 
-    function handleLaunchRequest(profileName, start, exitAfterSession, skipPairingCheck, game, quickPlayers, launcher) {
+    function handleLaunchRequest(profileName, start, exitAfterSession, skipPairingCheck, game, quickPlayers, launcher, command) {
         if (sessionRunner.active) {
             return false
         }
@@ -73,10 +74,12 @@ Kirigami.ApplicationWindow {
         sessionRunner.skipPairingCheck = skipPairingCheck
         sessionRunner.gameOverride = game || ({})
         sessionRunner.launcherOverride = launcher || ""
+        sessionRunner.commandOverride = command || ({})
         // Launched from the command line or a Steam shortcut, so there is nobody to ask: the warning is only logged.
         const started = sessionRunner.startIgnoringStaleTools()
         sessionRunner.gameOverride = ({})
         sessionRunner.launcherOverride = ""
+        sessionRunner.commandOverride = ({})
         if (!started) {
             exitOnStartupFailure = false
             exitAfterActiveSession = false
@@ -115,7 +118,7 @@ Kirigami.ApplicationWindow {
         if (startupProfileName !== "" || startupQuickPlayers > 0) {
             initialRequestPending = true
             Qt.callLater(function() {
-                handleLaunchRequest(startupProfileName, startupStart, startupExitAfterSession, startupSkipPairingCheck, startupGame, startupQuickPlayers, startupLauncher)
+                handleLaunchRequest(startupProfileName, startupStart, startupExitAfterSession, startupSkipPairingCheck, startupGame, startupQuickPlayers, startupLauncher, startupCommand)
                 initialRequestPending = false
             })
         }
@@ -126,8 +129,8 @@ Kirigami.ApplicationWindow {
     }
     Connections {
         target: commandLineBridge
-        function onLaunchRequested(profileName, start, exitAfterSession, skipPairingCheck, game, quickPlayers, launcher) {
-            commandLineBridge.setRequestAccepted(root.handleLaunchRequest(profileName, start, exitAfterSession, skipPairingCheck, game, quickPlayers, launcher))
+        function onLaunchRequested(profileName, start, exitAfterSession, skipPairingCheck, game, quickPlayers, launcher, command) {
+            commandLineBridge.setRequestAccepted(root.handleLaunchRequest(profileName, start, exitAfterSession, skipPairingCheck, game, quickPlayers, launcher, command))
         }
     }
 

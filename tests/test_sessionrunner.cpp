@@ -290,6 +290,7 @@ private Q_SLOTS:
     void testGameOverrideWithoutMatchingLauncherFails();
     void testApplyLaunchOverrides();
     void testLauncherOverrideFillsEmptyPlayers();
+    void testCommandOverrideRunsForEveryPlayer();
     void testEmptyLauncherWithoutOverrideFails();
     void testSunshineGamepadUniqGroupsDevices();
     void testSunshineGamepadSingleStreamerFallback();
@@ -1323,6 +1324,26 @@ void TestSessionRunner::testLauncherOverrideFillsEmptyPlayers()
     for (int i = 0; i < 2; ++i) {
         QCOMPARE(m_log.configs.at(i).value(QStringLiteral("gameCommand")).toStringList(),
                  QStringList{QStringLiteral("/usr/bin/true")});
+    }
+    QVERIFY(m_sessionManager->currentProfile().instances.at(0).presetId.isEmpty());
+    m_runner->stop();
+}
+
+void TestSessionRunner::testCommandOverrideRunsForEveryPlayer()
+{
+    twoPlayerPreset(QStringLiteral("Emu"));
+    m_sessionManager->setInstancePreset(0, QString());
+    m_sessionManager->setInstancePreset(1, QString());
+    m_runner->setCommandOverride({{QStringLiteral("argv"), QStringList{QStringLiteral("/usr/bin/true"), QStringLiteral("--fast")}},
+                                  {QStringLiteral("env"), QStringList{QStringLiteral("A=1")}},
+                                  {QStringLiteral("cwd"), QStringLiteral("/tmp")}});
+    QVERIFY(m_runner->start());
+    QTRY_COMPARE(m_log.configs.size(), 2);
+    for (int i = 0; i < 2; ++i) {
+        QCOMPARE(m_log.configs.at(i).value(QStringLiteral("gameCommand")).toStringList(),
+                 (QStringList{QStringLiteral("env"), QStringLiteral("A=1"), QStringLiteral("/usr/bin/true"),
+                              QStringLiteral("--fast")}));
+        QCOMPARE(m_log.configs.at(i).value(QStringLiteral("workingDirectory")).toString(), QStringLiteral("/tmp"));
     }
     QVERIFY(m_sessionManager->currentProfile().instances.at(0).presetId.isEmpty());
     m_runner->stop();

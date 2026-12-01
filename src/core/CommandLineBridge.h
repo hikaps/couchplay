@@ -31,7 +31,8 @@ Q_SIGNALS:
                          bool skipPairingCheck,
                          const QVariantMap &game,
                          int quickPlayers,
-                         const QString &launcher);
+                         const QString &launcher,
+                         const QVariantMap &command);
 
 private:
     bool m_requestAccepted = false;

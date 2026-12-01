@@ -186,6 +186,53 @@ private Q_SLOTS:
         }
     }
 
+    void testQuickCommand()
+    {
+        const auto parse = [](const QStringList &args, QString *error) {
+            return CommandLineOptions::parse(QStringList{QStringLiteral("couchplay")} + args, error);
+        };
+        QString error;
+        // Everything after "--" is the command, including words that look like options
+        CommandLineRequest request = parse({QStringLiteral("--quick"), QStringLiteral("2"), QStringLiteral("--env"),
+                                            QStringLiteral("A=1"), QStringLiteral("--env"), QStringLiteral("B=x=y"),
+                                            QStringLiteral("--cwd"), QStringLiteral("/games/foo"), QStringLiteral("--"),
+                                            QStringLiteral("umu-run"), QStringLiteral("--quick"), QStringLiteral("g.exe")},
+                                           &error);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QVERIFY(request.start);
+        QCOMPARE(request.command,
+                 (QStringList{QStringLiteral("umu-run"), QStringLiteral("--quick"), QStringLiteral("g.exe")}));
+        QCOMPARE(request.commandEnv, (QStringList{QStringLiteral("A=1"), QStringLiteral("B=x=y")}));
+        QCOMPARE(request.commandDir, QStringLiteral("/games/foo"));
+        QCOMPARE(request.commandVariant().value(QStringLiteral("argv")).toStringList(), request.command);
+
+        const QList<QStringList> invalid = {
+            {QStringLiteral("--quick"), QStringLiteral("2"), QStringLiteral("--")},
+            {QStringLiteral("--quick"), QStringLiteral("2"), QStringLiteral("--"), QString()},
+            {QStringLiteral("--"), QStringLiteral("game")},
+            {QStringLiteral("--profile"), QStringLiteral("P"), QStringLiteral("--start"), QStringLiteral("--"),
+             QStringLiteral("game")},
+            {QStringLiteral("--quick"), QStringLiteral("2"), QStringLiteral("--game"), QStringLiteral("steam:1"),
+             QStringLiteral("--"), QStringLiteral("game")},
+            {QStringLiteral("--quick"), QStringLiteral("2"), QStringLiteral("--launcher"), QStringLiteral("x"),
+             QStringLiteral("--"), QStringLiteral("game")},
+            {QStringLiteral("--quick"), QStringLiteral("2"), QStringLiteral("--env"), QStringLiteral("NOEQUALS"),
+             QStringLiteral("--"), QStringLiteral("game")},
+            {QStringLiteral("--quick"), QStringLiteral("2"), QStringLiteral("--env"), QStringLiteral("1A=x"),
+             QStringLiteral("--"), QStringLiteral("game")},
+            {QStringLiteral("--quick"), QStringLiteral("2"), QStringLiteral("--cwd"), QStringLiteral("relative"),
+             QStringLiteral("--"), QStringLiteral("game")},
+            {QStringLiteral("--quick"), QStringLiteral("2"), QStringLiteral("--game"), QStringLiteral("steam:1"),
+             QStringLiteral("--env"), QStringLiteral("A=1")},
+            {QStringLiteral("--player-info"), QStringLiteral("all"), QStringLiteral("--"), QStringLiteral("game")},
+        };
+        for (const QStringList &args : invalid) {
+            error.clear();
+            QVERIFY2(!parse(args, &error).requested(), qPrintable(args.join(QLatin1Char(' '))));
+            QVERIFY2(!error.isEmpty(), qPrintable(args.join(QLatin1Char(' '))));
+        }
+    }
+
     void testPlayerInfo()
     {
         const auto parse = [](const QStringList &args, QString *error) {

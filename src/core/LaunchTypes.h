@@ -55,6 +55,7 @@ struct LaunchCommand
     QString program;
     QStringList arguments;
     QString workingDirectory;
+    QStringList environment; ///< KEY=VALUE pairs set for the program (applied with env(1) inside the sandbox)
     QString errorMessage;
 
     bool isValid() const

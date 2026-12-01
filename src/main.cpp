@@ -111,7 +111,7 @@ int main(int argc, char *argv[])
 
     // Decided on the raw argv, before any GUI setup, so the command never needs a display; a bad command line is
     // reported by printPlayerInfo itself.
-    for (int i = 1; i < argc; ++i) {
+    for (int i = 1; i < argc && qstrcmp(argv[i], "--") != 0; ++i) { // after "--" the arguments belong to the command
         if (qstrcmp(argv[i], "--player-info") == 0) {
             return printPlayerInfo(argc, argv);
         }
@@ -143,8 +143,19 @@ int main(int argc, char *argv[])
                       QStringLiteral("Override the profile's game for matching players (steam:APPID or heroic:RUNNER:APPNAME)"),
                       QStringLiteral("launcher:id")});
     parser.addOption({QStringLiteral("quick"),
-                      QStringLiteral("Start a quick session for 2-4 new players without a profile (requires --launcher or --game)"),
+                      QStringLiteral("Start a quick session for 2-4 new players without a profile (requires --launcher, "
+                                     "--game or a command after --)"),
                       QStringLiteral("players")});
+    parser.addOption({QStringLiteral("env"),
+                      QStringLiteral("With a command after --: an environment variable for it (repeatable)"),
+                      QStringLiteral("KEY=VALUE")});
+    parser.addOption({QStringLiteral("cwd"),
+                      QStringLiteral("With a command after --: its working directory (made visible to the players)"),
+                      QStringLiteral("directory")});
+    parser.addPositionalArgument(QStringLiteral("command"),
+                                 QStringLiteral("With --quick: a program and its arguments to run for every player, "
+                                                "e.g. --quick 2 -- umu-run /path/to/game.exe"),
+                                 QStringLiteral("[-- command [args...]]"));
     parser.addOption({QStringLiteral("launcher"),
                       QStringLiteral("Launcher for players without one: a launcher name or id from Settings"),
                       QStringLiteral("name-or-id")});
@@ -196,6 +207,7 @@ int main(int argc, char *argv[])
         {QStringLiteral("startupGame"), initialRequest.game.toVariant()},
         {QStringLiteral("startupQuickPlayers"), initialRequest.quickPlayers},
         {QStringLiteral("startupLauncher"), initialRequest.launcher},
+        {QStringLiteral("startupCommand"), initialRequest.commandVariant()},
     });
     engine.rootContext()->setContextObject(new KLocalizedContext(&engine));
     engine.loadFromModule("io.github.hikaps.couchplay", "Main");
@@ -241,7 +253,8 @@ int main(int argc, char *argv[])
                                                                   request.skipPairingCheck,
                                                                   request.game.toVariant(),
                                                                   request.quickPlayers,
-                                                                  request.launcher);
+                                                                  request.launcher,
+                                                                  request.commandVariant());
                          service.setExitValue(commandLineBridge.requestAccepted() ? 0 : 2);
                      },
                      Qt::DirectConnection);
