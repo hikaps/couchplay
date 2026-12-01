@@ -18,10 +18,22 @@ struct CommandLineRequest
     int quickPlayers = 0;
     QString launcher;
     QString playerInfo; // --player-info: a player name or "all"; answered without starting the GUI
+    QStringList command; // everything after "--": a program and its arguments, run for every player of a --quick session
+    QStringList commandEnv; // --env KEY=VALUE, repeatable: extra environment for that program
+    QString commandDir; // --cwd: working directory of that program (its folder is made visible to the players)
 
     bool requested() const
     {
         return !profileName.isEmpty() || quickPlayers > 0;
+    }
+
+    /** The command as the SessionRunner takes it (argv, env, cwd), or an empty map without one. */
+    QVariantMap commandVariant() const
+    {
+        if (command.isEmpty()) {
+            return {};
+        }
+        return {{QStringLiteral("argv"), command}, {QStringLiteral("env"), commandEnv}, {QStringLiteral("cwd"), commandDir}};
     }
 };
 

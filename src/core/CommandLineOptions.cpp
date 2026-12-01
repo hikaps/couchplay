@@ -3,6 +3,7 @@
 
 #include "CommandLineOptions.h"
 
+#include <QDir>
 #include <QRegularExpression>
 
 namespace
@@ -114,6 +115,31 @@ CommandLineRequest CommandLineOptions::parse(const QStringList &arguments, QStri
                 return {};
             }
             request.launcher = arguments.at(++index);
+        } else if (argument == QStringLiteral("--")) {
+            request.command = arguments.mid(index + 1);
+            if (request.command.isEmpty() || request.command.constFirst().isEmpty()) {
+                fail(QStringLiteral("-- requires a command to run"));
+                return {};
+            }
+            if (request.command.constFirst().contains(QLatin1Char('='))) {
+                fail(QStringLiteral("The program after -- cannot contain '=' (env would read it as a variable)"));
+                return {};
+            }
+            break;
+        } else if (argument == QStringLiteral("--env")) {
+            static const QRegularExpression assignment(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*="));
+            if (index + 1 >= arguments.size() || !assignment.match(arguments.at(index + 1)).hasMatch()) {
+                fail(QStringLiteral("--env requires a KEY=VALUE pair"));
+                return {};
+            }
+            request.commandEnv.append(arguments.at(++index));
+        } else if (argument == QStringLiteral("--cwd")) {
+            if (!request.commandDir.isEmpty() || index + 1 >= arguments.size()
+                || !QDir::isAbsolutePath(arguments.at(index + 1))) {
+                fail(QStringLiteral("--cwd requires exactly one absolute directory"));
+                return {};
+            }
+            request.commandDir = arguments.at(++index);
         } else if (argument == QStringLiteral("--player-info")) {
             if (!request.playerInfo.isEmpty() || index + 1 >= arguments.size() || arguments.at(index + 1).isEmpty()
                 || arguments.at(index + 1).startsWith(QLatin1Char('-'))) {
@@ -129,8 +155,23 @@ CommandLineRequest CommandLineOptions::parse(const QStringList &arguments, QStri
 
     if (!request.playerInfo.isEmpty()
         && (!request.profileName.isEmpty() || request.quickPlayers > 0 || request.start || request.exitAfterSession
-            || request.skipPairingCheck || !request.game.isEmpty() || !request.launcher.isEmpty())) {
+            || request.skipPairingCheck || !request.game.isEmpty() || !request.launcher.isEmpty()
+            || !request.command.isEmpty() || !request.commandEnv.isEmpty() || !request.commandDir.isEmpty())) {
         fail(QStringLiteral("--player-info cannot be combined with other options"));
+        return {};
+    }
+
+    const bool hasCommand = !request.command.isEmpty();
+    if (!hasCommand && (!request.commandEnv.isEmpty() || !request.commandDir.isEmpty())) {
+        fail(QStringLiteral("--env and --cwd require a command after --"));
+        return {};
+    }
+    if (hasCommand && request.quickPlayers == 0) {
+        fail(QStringLiteral("A command after -- requires --quick"));
+        return {};
+    }
+    if (hasCommand && (!request.game.isEmpty() || !request.launcher.isEmpty())) {
+        fail(QStringLiteral("A command after -- cannot be combined with --game or --launcher"));
         return {};
     }
 
@@ -139,8 +180,8 @@ CommandLineRequest CommandLineOptions::parse(const QStringList &arguments, QStri
             fail(QStringLiteral("--quick cannot be combined with --profile"));
             return {};
         }
-        if (request.game.isEmpty() && request.launcher.isEmpty()) {
-            fail(QStringLiteral("--quick requires --launcher or --game"));
+        if (request.game.isEmpty() && request.launcher.isEmpty() && !hasCommand) {
+            fail(QStringLiteral("--quick requires --launcher, --game or a command after --"));
             return {};
         }
         request.start = true; // a quick session always starts; an explicit --start is accepted too

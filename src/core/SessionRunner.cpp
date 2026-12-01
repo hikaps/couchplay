@@ -382,6 +382,14 @@ void SessionRunner::setLauncherOverride(const QString &launcher)
     }
 }
 
+void SessionRunner::setCommandOverride(const QVariantMap &command)
+{
+    if (command != m_commandOverride) {
+        m_commandOverride = command;
+        Q_EMIT commandOverrideChanged();
+    }
+}
+
 QString SessionRunner::applyLaunchOverrides(SessionProfile &profile, const QString &launcher,
                                             const GameSelection &game, const PresetManager &presets)
 {
@@ -475,7 +483,10 @@ bool SessionRunner::start()
         setStatus(QStringLiteral("Error"));
         return false;
     }
-    const QString overrideError = applyLaunchOverrides(profile, m_launcherOverride, m_gameOverride, *m_presetManager);
+    const QStringList commandArgv = m_commandOverride.value(QStringLiteral("argv")).toStringList();
+    const QString overrideError = commandArgv.isEmpty()
+        ? applyLaunchOverrides(profile, m_launcherOverride, m_gameOverride, *m_presetManager)
+        : QString();
     if (!overrideError.isEmpty()) {
         Q_EMIT errorOccurred(overrideError);
         setStatus(QStringLiteral("Error"));
@@ -500,15 +511,28 @@ bool SessionRunner::start()
     m_startingSnapshot.shareSteamLibraries = m_steamConfigManager && m_steamConfigManager->shareLibraryEnabled();
     m_startingSnapshot.syncHeroicShortcuts = m_heroicConfigManager && m_heroicConfigManager->syncShortcutsEnabled();
     for (int i = 0; i < instanceCount; ++i) {
-        const QString &presetId = profile.instances[i].presetId;
-        const LaunchPreset preset = m_presetManager->getPreset(presetId);
-        if (preset.id.isEmpty()) {
-            Q_EMIT errorOccurred(QStringLiteral("Launch preset not found: %1").arg(presetId));
-            setStatus(QStringLiteral("Error"));
-            m_startingSnapshot = {};
-            return false;
+        LaunchPreset preset;
+        LaunchCommand command;
+        if (commandArgv.isEmpty()) {
+            const QString &presetId = profile.instances[i].presetId;
+            preset = m_presetManager->getPreset(presetId);
+            if (preset.id.isEmpty()) {
+                Q_EMIT errorOccurred(QStringLiteral("Launch preset not found: %1").arg(presetId));
+                setStatus(QStringLiteral("Error"));
+                m_startingSnapshot = {};
+                return false;
+            }
+            command = m_presetManager->buildLaunchCommand(preset, profile.instances[i].gameSelection);
+        } else {
+            // A command from the command line is not a launcher: no integrations, data directories or game
+            preset.id = QStringLiteral("command");
+            preset.name = QStringLiteral("Command");
+            preset.command = commandArgv.constFirst();
+            command.program = commandArgv.constFirst();
+            command.arguments = commandArgv.mid(1);
+            command.workingDirectory = m_commandOverride.value(QStringLiteral("cwd")).toString();
+            command.environment = m_commandOverride.value(QStringLiteral("env")).toStringList();
         }
-        const LaunchCommand command = m_presetManager->buildLaunchCommand(preset, profile.instances[i].gameSelection);
         if (!command.isValid()) {
             Q_EMIT errorOccurred(QStringLiteral("Invalid launch command for player %1: %2")
                                      .arg(i + 1)
@@ -803,6 +827,9 @@ void SessionRunner::continueStartAfterDisplays()
         config[QStringLiteral("launcherId")] = m_startingSnapshot.presets.at(i).launcherId;
         const LaunchCommand &command = m_startingSnapshot.launchCommands.at(i);
         QStringList gameCommand = QStringList{command.program} + command.arguments;
+        if (!command.environment.isEmpty()) {
+            gameCommand = QStringList{QStringLiteral("env")} + command.environment + gameCommand;
+        }
         if (m_startingSnapshot.presets.at(i).launcherId == steamLauncherId) {
             // Steam and its games read the private address from the environment
             // (GamescopeInstance). Do not also pass -master_ipc_name_override on

@@ -3,6 +3,8 @@
 
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QDebug>
 #include <QDir>
 #include <QIcon>
@@ -16,6 +18,7 @@
 #include <KDBusService>
 #include <KLocalizedString>
 
+#include <vector>
 #include <memory>
 
 #include "couchplay-version.h"
@@ -105,13 +108,37 @@ static int printPlayerInfo(int &argc, char **argv)
     return 0;
 }
 
+namespace
+{
+const QByteArray s_commandMarker = QByteArrayLiteral("--couchplay-command=");
+
+// Qt consumes options such as -platform anywhere in argv, even after "--", so the words of a command after "--" reach
+// QApplication (and the D-Bus forwarding of a second instance) as one opaque JSON argument; this puts them back.
+QStringList expandCommandArgument(const QStringList &arguments)
+{
+    QStringList expanded;
+    for (const QString &argument : arguments) {
+        if (!argument.startsWith(QString::fromLatin1(s_commandMarker))) {
+            expanded.append(argument);
+            continue;
+        }
+        expanded.append(QStringLiteral("--"));
+        const QJsonDocument document = QJsonDocument::fromJson(argument.mid(s_commandMarker.size()).toUtf8());
+        for (const QJsonValue &word : document.array()) {
+            expanded.append(word.toString());
+        }
+    }
+    return expanded;
+}
+} // namespace
+
 int main(int argc, char *argv[])
 {
     s_originalHandler = qInstallMessageHandler(couchplayMessageHandler);
 
     // Decided on the raw argv, before any GUI setup, so the command never needs a display; a bad command line is
     // reported by printPlayerInfo itself.
-    for (int i = 1; i < argc; ++i) {
+    for (int i = 1; i < argc && qstrcmp(argv[i], "--") != 0; ++i) { // after "--" the arguments belong to the command
         if (qstrcmp(argv[i], "--player-info") == 0) {
             return printPlayerInfo(argc, argv);
         }
@@ -119,7 +146,30 @@ int main(int argc, char *argv[])
 
     KIconTheme::initTheme();
 
-    QApplication app(argc, argv);
+    std::vector<QByteArray> packedStorage;
+    std::vector<char *> packedArgv;
+    int qtArgc = argc;
+    char **qtArgv = argv;
+    int separator = 1;
+    while (separator < argc && qstrcmp(argv[separator], "--") != 0) {
+        ++separator;
+    }
+    if (separator + 1 < argc) {
+        QStringList command;
+        for (int i = separator + 1; i < argc; ++i) {
+            command.append(QString::fromLocal8Bit(argv[i]));
+        }
+        packedStorage.push_back(s_commandMarker + QJsonDocument(QJsonArray::fromStringList(command)).toJson(QJsonDocument::Compact));
+        for (int i = 0; i < separator; ++i) {
+            packedArgv.push_back(argv[i]);
+        }
+        packedArgv.push_back(packedStorage.front().data());
+        packedArgv.push_back(nullptr);
+        qtArgc = static_cast<int>(packedArgv.size()) - 1;
+        qtArgv = packedArgv.data();
+    }
+
+    QApplication app(qtArgc, qtArgv);
     KLocalizedString::setApplicationDomain("couchplay");
     QApplication::setOrganizationName(QStringLiteral("hikaps"));
     QApplication::setOrganizationDomain(QStringLiteral("github.com"));
@@ -143,8 +193,19 @@ int main(int argc, char *argv[])
                       QStringLiteral("Override the profile's game for matching players (steam:APPID or heroic:RUNNER:APPNAME)"),
                       QStringLiteral("launcher:id")});
     parser.addOption({QStringLiteral("quick"),
-                      QStringLiteral("Start a quick session for 2-4 new players without a profile (requires --launcher or --game)"),
+                      QStringLiteral("Start a quick session for 2-4 new players without a profile (requires --launcher, "
+                                     "--game or a command after --)"),
                       QStringLiteral("players")});
+    parser.addOption({QStringLiteral("env"),
+                      QStringLiteral("With a command after --: an environment variable for it (repeatable)"),
+                      QStringLiteral("KEY=VALUE")});
+    parser.addOption({QStringLiteral("cwd"),
+                      QStringLiteral("With a command after --: its working directory (made visible to the players)"),
+                      QStringLiteral("directory")});
+    parser.addPositionalArgument(QStringLiteral("command"),
+                                 QStringLiteral("With --quick: a program and its arguments to run for every player, "
+                                                "e.g. --quick 2 -- umu-run /path/to/game.exe"),
+                                 QStringLiteral("[-- command [args...]]"));
     parser.addOption({QStringLiteral("launcher"),
                       QStringLiteral("Launcher for players without one: a launcher name or id from Settings"),
                       QStringLiteral("name-or-id")});
@@ -152,10 +213,10 @@ int main(int argc, char *argv[])
                       QStringLiteral("Print what is stored for a player (home, Steam prefixes, Wine prefixes of Heroic, "
                                      "Lutris and Bottles, library layers, Sunshine state) as JSON and exit"),
                       QStringLiteral("name|all")});
-    parser.process(app);
+    parser.process(expandCommandArgument(app.arguments()));
 
     QString parseError;
-    const CommandLineRequest initialRequest = CommandLineOptions::parse(app.arguments(), &parseError);
+    const CommandLineRequest initialRequest = CommandLineOptions::parse(expandCommandArgument(app.arguments()), &parseError);
     if (!parseError.isEmpty()) {
         qCritical().noquote() << parseError;
         return 2;
@@ -196,6 +257,7 @@ int main(int argc, char *argv[])
         {QStringLiteral("startupGame"), initialRequest.game.toVariant()},
         {QStringLiteral("startupQuickPlayers"), initialRequest.quickPlayers},
         {QStringLiteral("startupLauncher"), initialRequest.launcher},
+        {QStringLiteral("startupCommand"), initialRequest.commandVariant()},
     });
     engine.rootContext()->setContextObject(new KLocalizedContext(&engine));
     engine.loadFromModule("io.github.hikaps.couchplay", "Main");
@@ -225,7 +287,7 @@ int main(int argc, char *argv[])
                              return;
                          }
                          QString forwardedError;
-                         const CommandLineRequest request = CommandLineOptions::parse(arguments, &forwardedError);
+                         const CommandLineRequest request = CommandLineOptions::parse(expandCommandArgument(arguments), &forwardedError);
                          if (!forwardedError.isEmpty()) {
                              qWarning().noquote() << forwardedError;
                              service.setExitValue(2);
@@ -241,7 +303,8 @@ int main(int argc, char *argv[])
                                                                   request.skipPairingCheck,
                                                                   request.game.toVariant(),
                                                                   request.quickPlayers,
-                                                                  request.launcher);
+                                                                  request.launcher,
+                                                                  request.commandVariant());
                          service.setExitValue(commandLineBridge.requestAccepted() ? 0 : 2);
                      },
                      Qt::DirectConnection);
