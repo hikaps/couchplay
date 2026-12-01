@@ -17,6 +17,7 @@ struct CommandLineRequest
     GameSelection game;
     int quickPlayers = 0;
     QString launcher;
+    QString playerInfo; // --player-info: a player name or "all"; answered without starting the GUI
 
     bool requested() const
     {

@@ -114,10 +114,24 @@ CommandLineRequest CommandLineOptions::parse(const QStringList &arguments, QStri
                 return {};
             }
             request.launcher = arguments.at(++index);
+        } else if (argument == QStringLiteral("--player-info")) {
+            if (!request.playerInfo.isEmpty() || index + 1 >= arguments.size() || arguments.at(index + 1).isEmpty()
+                || arguments.at(index + 1).startsWith(QLatin1Char('-'))) {
+                fail(QStringLiteral("--player-info requires a player name or \"all\""));
+                return {};
+            }
+            request.playerInfo = arguments.at(++index);
         } else {
             fail(QStringLiteral("Unknown command-line argument: %1").arg(argument));
             return {};
         }
+    }
+
+    if (!request.playerInfo.isEmpty()
+        && (!request.profileName.isEmpty() || request.quickPlayers > 0 || request.start || request.exitAfterSession
+            || request.skipPairingCheck || !request.game.isEmpty() || !request.launcher.isEmpty())) {
+        fail(QStringLiteral("--player-info cannot be combined with other options"));
+        return {};
     }
 
     if (request.quickPlayers > 0) {
