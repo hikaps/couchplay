@@ -65,6 +65,21 @@
   </screenshots>
   
   <releases>
+    <release version="0.7.1" date="2026-12-01">
+      <description>
+        <p>New command-line launch options, an FPS limit and performance overlay, and fixes for Steam sharing and logging.</p>
+        <ul>
+          <li>--quick N starts a session for new players without a profile, --game picks the game, and --launcher picks the launcher; a player's launcher is now optional (#181, #182, #183)</li>
+          <li>Per-player FPS limit in Session Setup, and a Settings option to show the MangoHud performance overlay; both need MangoHud on the host (#195, #196)</li>
+          <li>Sunshine video encoder setting and a 1280x800 streaming resolution (#186, #179)</li>
+          <li>New players default to the primary display's refresh rate (#180)</li>
+          <li>Steam: warns about pending host tool updates and resets tool layers a failed update broke, mirrors the host's default Proton for shared games, and syncs shortcuts to the account the player is logged into (#190, #188, #193)</li>
+          <li>Log output masks personal data, and beta builds log verbosely to a rotating file (#189, #191, #176, #177)</li>
+          <li>The host's system bus socket is hidden inside the sandbox, and the reason an instance exited is reported (#178, #175)</li>
+          <li>The stale-tools dialog no longer stretches across the window (#192)</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.7.0" date="2026-11-18">
       <description>
         <p>Players now run in rootless bubblewrap sandboxes as your own user; the root helper is gone. If you used 0.6.x, run scripts/migrate-from-helper.sh once to import your old players and remove the helper (the Home page shows the command), then re-pair your Moonlight clients.</p>

@@ -35,6 +35,7 @@ private Q_SLOTS:
     void testBuildArgsFullConfig();
     void testBuildArgs_SteamLauncherId();
     void testBuildArgs_NonSteamLauncherId();
+    void testBuildArgsPerformanceOverlay();
 
     // buildEnvironment tests
     void testBuildEnvBasic();
@@ -173,6 +174,16 @@ void TestGamescopeInstance::testBuildArgsFilterMode()
     int FIdx = args.indexOf(QStringLiteral("-F"));
     QVERIFY(FIdx >= 0);
     QCOMPARE(args[FIdx + 1], QStringLiteral("fsr"));
+}
+
+void TestGamescopeInstance::testBuildArgsPerformanceOverlay()
+{
+    QVariantMap config;
+    QVERIFY(!GamescopeInstance::buildGamescopeArgs(config).contains(QStringLiteral("--mangoapp")));
+
+    config[QStringLiteral("performanceOverlay")] = true;
+    const QStringList args = GamescopeInstance::buildGamescopeArgs(config);
+    QVERIFY(args.contains(QStringLiteral("--mangoapp")));
 }
 
 void TestGamescopeInstance::testBuildArgsPosition()

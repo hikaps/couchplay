@@ -20,28 +20,64 @@ Kirigami.ApplicationWindow {
     property bool startupStart: false
     property bool startupExitAfterSession: false
     property bool startupSkipPairingCheck: false
+    property var startupGame: ({})
+    property int startupQuickPlayers: 0
+    property string startupLauncher: ""
     property bool initialRequestPending: false
     property bool exitOnStartupFailure: false
     property bool exitAfterActiveSession: false
     property bool shuttingDown: false
     signal startupFailed(int exitCode)
 
-    function handleLaunchRequest(profileName, start, exitAfterSession, skipPairingCheck) {
-        if (!profileName || profileName === "" || sessionRunner.active) {
+    function prepareQuickSession(playerCount) {
+        const players = []
+        for (let i = 1; i <= playerCount; i++) {
+            const name = "player" + i
+            if (!playerStore.exists(name) && !playerStore.createPlayer(name)) {
+                applicationWindow().showPassiveNotification(i18nc("@info", "Could not create player %1", name), "long")
+                return false
+            }
+            players.push(name)
+        }
+        sessionManager.newQuickSession(players)
+        deviceManager.unassignAll()
+        deviceManager.instanceCount = playerCount
+        deviceManager.autoAssignControllers()
+        return true
+    }
+
+    function handleLaunchRequest(profileName, start, exitAfterSession, skipPairingCheck, game, quickPlayers, launcher) {
+        if (sessionRunner.active) {
             return false
         }
-        if (!sessionManager.loadProfile(profileName)) {
-            if (initialRequestPending) startupFailed(1)
-            return false
-        }
-        if (!start) {
-            pushSessionSetupPage()
-            return true
+        if (quickPlayers > 0) {
+            if (!prepareQuickSession(quickPlayers)) {
+                if (initialRequestPending) startupFailed(1)
+                return false
+            }
+        } else {
+            if (!profileName || profileName === "") {
+                return false
+            }
+            if (!sessionManager.loadProfile(profileName)) {
+                if (initialRequestPending) startupFailed(1)
+                return false
+            }
+            if (!start) {
+                pushSessionSetupPage()
+                return true
+            }
         }
         exitOnStartupFailure = initialRequestPending
         exitAfterActiveSession = exitAfterSession
         sessionRunner.skipPairingCheck = skipPairingCheck
-        if (!sessionRunner.start()) {
+        sessionRunner.gameOverride = game || ({})
+        sessionRunner.launcherOverride = launcher || ""
+        // Launched from the command line or a Steam shortcut, so there is nobody to ask: the warning is only logged.
+        const started = sessionRunner.startIgnoringStaleTools()
+        sessionRunner.gameOverride = ({})
+        sessionRunner.launcherOverride = ""
+        if (!started) {
             exitOnStartupFailure = false
             exitAfterActiveSession = false
             if (initialRequestPending) startupFailed(1)
@@ -76,10 +112,10 @@ Kirigami.ApplicationWindow {
     }
 
     Component.onCompleted: {
-        if (startupProfileName !== "") {
+        if (startupProfileName !== "" || startupQuickPlayers > 0) {
             initialRequestPending = true
             Qt.callLater(function() {
-                handleLaunchRequest(startupProfileName, startupStart, startupExitAfterSession, startupSkipPairingCheck)
+                handleLaunchRequest(startupProfileName, startupStart, startupExitAfterSession, startupSkipPairingCheck, startupGame, startupQuickPlayers, startupLauncher)
                 initialRequestPending = false
             })
         }
@@ -90,8 +126,8 @@ Kirigami.ApplicationWindow {
     }
     Connections {
         target: commandLineBridge
-        function onLaunchRequested(profileName, start, exitAfterSession, skipPairingCheck) {
-            commandLineBridge.setRequestAccepted(root.handleLaunchRequest(profileName, start, exitAfterSession, skipPairingCheck))
+        function onLaunchRequested(profileName, start, exitAfterSession, skipPairingCheck, game, quickPlayers, launcher) {
+            commandLineBridge.setRequestAccepted(root.handleLaunchRequest(profileName, start, exitAfterSession, skipPairingCheck, game, quickPlayers, launcher))
         }
     }
 
@@ -125,6 +161,14 @@ Kirigami.ApplicationWindow {
     SessionManager {
         id: sessionManager
         presetManager: presetManager
+        // New players follow the primary display's refresh rate instead of a fixed 60 Hz.
+        defaultRefreshRate: {
+            const monitors = monitorManager.monitors
+            for (let i = 0; i < monitors.length; i++) {
+                if (monitors[i].primary) return monitors[i].refreshRate
+            }
+            return monitors.length > 0 ? monitors[0].refreshRate : 60
+        }
 
         onProfileLoaded: function(deviceInfoByInstance) {
             if (deviceManager) {
@@ -164,6 +208,10 @@ Kirigami.ApplicationWindow {
             applicationWindow().showPassiveNotification(
                 i18nc("@info", "Game library sharing for %1 starts next session: sign in to Steam now, then restart the session.", player), "long")
         }
+        onStaleToolsDetected: (tools) => {
+            staleToolsDialog.tools = tools
+            staleToolsDialog.open()
+        }
         onSessionStarted: {
             applicationWindow().showPassiveNotification(
                 i18nc("@info", "Session started with %1 instances", runningInstanceCount))
@@ -188,6 +236,27 @@ Kirigami.ApplicationWindow {
                 Qt.callLater(function() { Qt.quit() })
             }
         }
+    }
+
+    Kirigami.PromptDialog {
+        id: staleToolsDialog
+        objectName: "dialogStaleTools"
+        property var tools: []
+        preferredWidth: Kirigami.Units.gridUnit * 30
+        title: i18nc("@title:dialog", "Steam tool update pending")
+        subtitle: i18nc("@info %1 is a list of Steam tool names", "Steam on this computer has an update pending for: %1. Players may fail to launch games with a missing wineserver error until it finishes. Open Steam here, let the update complete, then start the session again.", tools.join(", "))
+        standardButtons: Kirigami.Dialog.Cancel
+        customFooterActions: [
+            Kirigami.Action {
+                objectName: "actionStartAnyway"
+                text: i18nc("@action:button", "Start Anyway")
+                icon.name: "media-playback-start"
+                onTriggered: {
+                    staleToolsDialog.close()
+                    sessionRunner.startIgnoringStaleTools()
+                }
+            }
+        ]
     }
 
     PairingSession {

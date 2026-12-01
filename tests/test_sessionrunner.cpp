@@ -248,6 +248,8 @@ private Q_SLOTS:
 
     // Launch config and pad forwarders
     void testLaunchConfigCarriesPlayerHomeAndPad();
+    void testFpsLimitWrapsGameCommandWithMangoHud();
+    void testFpsLimitWithoutMangoHudWarnsAndRunsUncapped();
     void testPadForwarderFailureAbortsStartup();
     void testTeardownStopsPadForwarders();
     void testPhysicalInstanceAudioDeviceRoutesOnlyThatPlayer();
@@ -284,6 +286,11 @@ private Q_SLOTS:
     void testDeviceReconnectIgnoredDuringPreHook();
     void testSunshineGamepadClaimsAreFifo();
     void testSteamInstancesGetPrivateIpcAddress();
+    void testGameOverrideAppliesToMatchingPlayersOnly();
+    void testGameOverrideWithoutMatchingLauncherFails();
+    void testApplyLaunchOverrides();
+    void testLauncherOverrideFillsEmptyPlayers();
+    void testEmptyLauncherWithoutOverrideFails();
     void testSunshineGamepadUniqGroupsDevices();
     void testSunshineGamepadSingleStreamerFallback();
     void testSunshineGamepadClaimExpires();
@@ -667,6 +674,40 @@ void TestSessionRunner::testLaunchConfigCarriesPlayerHomeAndPad()
         QCOMPARE(config.value(QStringLiteral("padNode")).toString(), QStringLiteral("/dev/input/event80%1").arg(i + 1));
         QCOMPARE(config.value(QStringLiteral("gameCommand")).toStringList().value(0), QStringLiteral("/usr/bin/true"));
     }
+    m_runner->stop();
+}
+
+void TestSessionRunner::testFpsLimitWrapsGameCommandWithMangoHud()
+{
+    twoPlayerPreset(QStringLiteral("Fps limit"));
+    m_sessionManager->setInstanceConfig(0, {{QStringLiteral("fpsLimit"), 40}});
+
+    QVERIFY(m_runner->start());
+    QCOMPARE(m_log.configs.size(), 2);
+    QCOMPARE(m_log.configs.at(0).value(QStringLiteral("gameCommand")).toStringList(),
+             (QStringList{QStringLiteral("env"),
+                          QStringLiteral("MANGOHUD=1"),
+                          QStringLiteral("MANGOHUD_CONFIG=fps_limit=40,no_display"),
+                          QStringLiteral("/usr/bin/mangohud"),
+                          QStringLiteral("/usr/bin/true")}));
+    QCOMPARE(m_log.configs.at(1).value(QStringLiteral("gameCommand")).toStringList().value(0), QStringLiteral("/usr/bin/true"));
+    m_runner->stop();
+}
+
+void TestSessionRunner::testFpsLimitWithoutMangoHudWarnsAndRunsUncapped()
+{
+    twoPlayerPreset(QStringLiteral("Fps limit missing"));
+    m_runner->setToolFinderForTesting([](const QString &name) {
+        return name == QStringLiteral("mangohud") ? QString() : QStringLiteral("/usr/bin/") + name;
+    });
+    m_sessionManager->setInstanceConfig(1, {{QStringLiteral("fpsLimit"), 30}});
+    QSignalSpy errorSpy(m_runner, &SessionRunner::errorOccurred);
+
+    QVERIFY(m_runner->start());
+    QCOMPARE(m_log.configs.size(), 2);
+    QCOMPARE(m_log.configs.at(1).value(QStringLiteral("gameCommand")).toStringList().value(0), QStringLiteral("/usr/bin/true"));
+    QCOMPARE(errorSpy.count(), 1);
+    QVERIFY(errorSpy.first().constFirst().toString().contains(QStringLiteral("player 2")));
     m_runner->stop();
 }
 
@@ -1175,6 +1216,127 @@ void TestSessionRunner::testSteamInstancesGetPrivateIpcAddress()
     }
     QCOMPARE(addresses.size(), 2);
     m_runner->stop();
+}
+
+void TestSessionRunner::testGameOverrideAppliesToMatchingPlayersOnly()
+{
+    QTemporaryDir bin;
+    QVERIFY(bin.isValid());
+    const QString steamStub = bin.filePath(QStringLiteral("steam"));
+    QVERIFY(QFile::copy(QStringLiteral("/usr/bin/true"), steamStub));
+    const QString steamPreset =
+        m_presetManager->addCustomPreset(QStringLiteral("Steam game"), steamStub + QStringLiteral(" -bigpicture"));
+    QVERIFY(m_presetManager->setRequiredIntegrations(steamPreset, {}));
+    const QString otherPreset = m_presetManager->addCustomPreset(QStringLiteral("Other"), QStringLiteral("/usr/bin/true"));
+    m_sessionManager->setInstanceCount(2);
+    m_sessionManager->setInstanceUser(0, QStringLiteral("player1"));
+    m_sessionManager->setInstancePreset(0, steamPreset);
+    m_sessionManager->setInstanceUser(1, QStringLiteral("player2"));
+    m_sessionManager->setInstancePreset(1, otherPreset);
+
+    m_runner->setGameOverride({{QStringLiteral("launcherId"), QStringLiteral("steam")},
+                               {QStringLiteral("backend"), QStringLiteral("native")},
+                               {QStringLiteral("gameId"), QStringLiteral("440")}});
+    QSignalSpy errorSpy(m_runner, &SessionRunner::errorOccurred);
+    QVERIFY2(m_runner->start(), errorSpy.isEmpty() ? "" : qPrintable(errorSpy.constLast().constFirst().toString()));
+    QTRY_COMPARE_WITH_TIMEOUT(m_log.configs.size(), 2, 3000);
+
+    const QStringList first = m_log.configs.at(0).value(QStringLiteral("gameCommand")).toStringList();
+    QVERIFY(first.contains(QStringLiteral("-applaunch")));
+    QVERIFY(first.contains(QStringLiteral("440")));
+    QVERIFY(!first.contains(QStringLiteral("-bigpicture")));
+    QCOMPARE(m_log.configs.at(1).value(QStringLiteral("gameCommand")).toStringList(),
+             QStringList{QStringLiteral("/usr/bin/true")});
+    // One-shot: the saved profile keeps its own selection
+    QVERIFY(m_sessionManager->currentProfile().instances.at(0).gameSelection.gameId.isEmpty());
+    m_runner->stop();
+}
+
+void TestSessionRunner::testGameOverrideWithoutMatchingLauncherFails()
+{
+    twoPlayerPreset(QStringLiteral("No heroic"));
+    m_runner->setGameOverride({{QStringLiteral("launcherId"), QStringLiteral("heroic")},
+                               {QStringLiteral("backend"), QStringLiteral("gog")},
+                               {QStringLiteral("gameId"), QStringLiteral("x")}});
+    QSignalSpy errorSpy(m_runner, &SessionRunner::errorOccurred);
+    QVERIFY(!m_runner->start());
+    QVERIFY(!errorSpy.isEmpty());
+    QVERIFY(errorSpy.constLast().constFirst().toString().contains(QStringLiteral("required by --game")));
+    QVERIFY(m_log.configs.isEmpty());
+}
+
+void TestSessionRunner::testApplyLaunchOverrides()
+{
+    const auto profileOf = [](const QStringList &presetIds) {
+        SessionProfile profile;
+        for (const QString &id : presetIds) {
+            InstanceConfig instance;
+            instance.presetId = id;
+            profile.instances.append(instance);
+        }
+        return profile;
+    };
+    GameSelection steamGame;
+    steamGame.launcherId = QStringLiteral("steam");
+    steamGame.backend = QStringLiteral("native");
+    steamGame.gameId = QStringLiteral("440");
+
+    // The game's launcher fills empty players; players with another launcher are untouched
+    SessionProfile profile = profileOf({QString(), QStringLiteral("heroic")});
+    QCOMPARE(SessionRunner::applyLaunchOverrides(profile, QString(), steamGame, *m_presetManager), QString());
+    QCOMPARE(profile.instances.at(0).presetId, QStringLiteral("steam"));
+    QCOMPARE(profile.instances.at(0).gameSelection.gameId, QStringLiteral("440"));
+    QCOMPARE(profile.instances.at(1).presetId, QStringLiteral("heroic"));
+    QVERIFY(profile.instances.at(1).gameSelection.isEmpty());
+
+    // A launcher matches by id or by name, ignoring case
+    const QString emuId = m_presetManager->addCustomPreset(QStringLiteral("Emu"), QStringLiteral("/usr/bin/true"));
+    for (const QString &launcher : {QStringLiteral("emu"), emuId}) {
+        profile = profileOf({QString(), QString()});
+        QCOMPARE(SessionRunner::applyLaunchOverrides(profile, launcher, GameSelection(), *m_presetManager), QString());
+        QCOMPARE(profile.instances.at(0).presetId, emuId);
+        QCOMPARE(profile.instances.at(1).presetId, emuId);
+    }
+
+    profile = profileOf({QString()});
+    QCOMPARE(SessionRunner::applyLaunchOverrides(profile, QStringLiteral("nope"), GameSelection(), *m_presetManager),
+             QStringLiteral("Unknown launcher: nope"));
+
+    m_presetManager->addCustomPreset(QStringLiteral("Dup"), QStringLiteral("/usr/bin/true"));
+    m_presetManager->addCustomPreset(QStringLiteral("Dup"), QStringLiteral("/usr/bin/false"));
+    QVERIFY(SessionRunner::applyLaunchOverrides(profile, QStringLiteral("dup"), GameSelection(), *m_presetManager)
+                .contains(QStringLiteral("ambiguous")));
+
+    profile = profileOf({QString(), QStringLiteral("heroic")});
+    QVERIFY(SessionRunner::applyLaunchOverrides(profile, QString(), GameSelection(), *m_presetManager)
+                .startsWith(QStringLiteral("No launcher set for player 1")));
+}
+
+void TestSessionRunner::testLauncherOverrideFillsEmptyPlayers()
+{
+    twoPlayerPreset(QStringLiteral("Emu"));
+    m_sessionManager->setInstancePreset(0, QString());
+    m_sessionManager->setInstancePreset(1, QString());
+    m_runner->setLauncherOverride(QStringLiteral("emu"));
+    QVERIFY(m_runner->start());
+    QTRY_COMPARE(m_log.configs.size(), 2);
+    for (int i = 0; i < 2; ++i) {
+        QCOMPARE(m_log.configs.at(i).value(QStringLiteral("gameCommand")).toStringList(),
+                 QStringList{QStringLiteral("/usr/bin/true")});
+    }
+    QVERIFY(m_sessionManager->currentProfile().instances.at(0).presetId.isEmpty());
+    m_runner->stop();
+}
+
+void TestSessionRunner::testEmptyLauncherWithoutOverrideFails()
+{
+    twoPlayerPreset(QStringLiteral("Emu"));
+    m_sessionManager->setInstancePreset(0, QString());
+    QSignalSpy errorSpy(m_runner, &SessionRunner::errorOccurred);
+    QVERIFY(!m_runner->start());
+    QVERIFY(!errorSpy.isEmpty());
+    QVERIFY(errorSpy.constLast().constFirst().toString().startsWith(QStringLiteral("No launcher set for player 1")));
+    QVERIFY(m_log.configs.isEmpty());
 }
 
 void TestSessionRunner::testStreamingStartupWaitsForSunshineReady()

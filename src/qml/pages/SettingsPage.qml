@@ -38,6 +38,7 @@ Kirigami.ScrollablePage {
     readonly property string scalingMode: settingsManager?.scalingMode ?? "fit"
     readonly property string filterMode: settingsManager?.filterMode ?? "linear"
     readonly property bool borderlessWindows: settingsManager?.borderlessWindows ?? false
+    readonly property bool performanceOverlay: settingsManager?.performanceOverlay ?? false
 
     actions: [
         Kirigami.Action {
@@ -150,6 +151,20 @@ Kirigami.ScrollablePage {
                 Controls.ToolTip.visible: hovered
                 Controls.ToolTip.delay: 1000
             }
+
+            Controls.CheckBox {
+                id: performanceOverlayCheck
+                objectName: "checkPerformanceOverlay"
+                Kirigami.FormData.label: i18nc("@option:check", "Performance overlay")
+                Accessible.role: Accessible.CheckBox
+                Accessible.name: Kirigami.FormData.label
+                checked: root.performanceOverlay
+                onToggled: if (root.settingsManager) root.settingsManager.performanceOverlay = checked
+
+                Controls.ToolTip.text: i18nc("@info:tooltip", "Show MangoHud (frame rate, frametimes, GPU and CPU load) in each player window. Needs MangoHud installed on the host.")
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.delay: 1000
+            }
         }
 
         Kirigami.FormLayout {
@@ -181,6 +196,30 @@ Kirigami.ScrollablePage {
                     : i18nc("@info", "Sunshine was not found on the host")
                 color: detected.length > 0 ? Kirigami.Theme.textColor : Kirigami.Theme.neutralTextColor
                 wrapMode: Text.Wrap
+            }
+
+            Controls.ComboBox {
+                id: streamEncoderCombo
+                objectName: "comboStreamEncoder"
+                Kirigami.FormData.label: i18nc("@label", "Video encoder")
+                Accessible.role: Accessible.ComboBox
+                Accessible.name: Kirigami.FormData.label
+                model: [
+                    { value: "auto", text: i18nc("@item:inlistbox", "Automatic") },
+                    { value: "vaapi", text: i18nc("@item:inlistbox", "VAAPI (AMD/Intel)") },
+                    { value: "nvenc", text: i18nc("@item:inlistbox", "NVENC (NVIDIA)") },
+                    { value: "quicksync", text: i18nc("@item:inlistbox", "Quick Sync (Intel)") },
+                    { value: "vulkan", text: i18nc("@item:inlistbox", "Vulkan") },
+                    { value: "software", text: i18nc("@item:inlistbox", "Software (CPU)") }
+                ]
+                textRole: "text"
+                valueRole: "value"
+                currentIndex: Math.max(0, model.findIndex(item => item.value === (root.settingsManager?.streamEncoder ?? "auto")))
+                onActivated: if (root.settingsManager) root.settingsManager.streamEncoder = currentValue
+
+                Controls.ToolTip.text: i18nc("@info:tooltip", "Automatic lets Sunshine choose. Pick VAAPI if the stream is black on an AMD GPU.")
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.delay: 1000
             }
 
             Controls.Label {

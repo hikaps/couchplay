@@ -3,9 +3,12 @@
 
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QDebug>
+#include <QDir>
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
+#include <QStandardPaths>
 #include <QtQml>
 
 #include <KIconTheme>
@@ -13,12 +16,15 @@
 #include <KDBusService>
 #include <KLocalizedString>
 
+#include <memory>
+
 #include "couchplay-version.h"
 #include "couchplay-buildinfo.h"
 
 #include "core/AudioManager.h"
 #include "core/DeviceManager.h"
 #include "core/GamescopeInstance.h"
+#include "core/Logging.h"
 #include "core/MonitorManager.h"
 #include "core/PresetManager.h"
 #include "core/SessionManager.h"
@@ -35,6 +41,7 @@
 
 // Custom message handler to filter noisy Qt warnings
 static QtMessageHandler s_originalHandler = nullptr;
+static std::unique_ptr<RotatingFileLogger> s_fileLogger;
 
 void couchplayMessageHandler(QtMsgType type, const QMessageLogContext &context, const QString &msg)
 {
@@ -44,27 +51,17 @@ void couchplayMessageHandler(QtMsgType type, const QMessageLogContext &context, 
         return;
     }
 
-    // Optional file logging, opt-in via COUCHPLAY_LOG (debug aid; off by default).
-    static const bool s_logToFile = !qgetenv("COUCHPLAY_LOG").isEmpty();
-    if (s_logToFile) {
-        QFile logFile(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
-                      + QStringLiteral("/couchplay/couchplay.log"));
-        if (logFile.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
-            QTextStream stream(&logFile);
-            QString typeStr = QStringLiteral("DEBUG");
-            switch (type) {
-            case QtDebugMsg: typeStr = QStringLiteral("DEBUG"); break;
-            case QtInfoMsg: typeStr = QStringLiteral("INFO"); break;
-            case QtWarningMsg: typeStr = QStringLiteral("WARN"); break;
-            case QtCriticalMsg: typeStr = QStringLiteral("CRIT"); break;
-            case QtFatalMsg: typeStr = QStringLiteral("FATAL"); break;
-            }
-            stream << "[" << QDateTime::currentDateTime().toString(Qt::ISODate) << "] [" << typeStr << "] " << msg << "\n";
-        }
-    }
+    // Logs get pasted into GitHub issues, so personal data is masked before it reaches any sink.
+    // COUCHPLAY_LOG_RAW=1 turns that off for local debugging.
+    static const bool raw = qEnvironmentVariableIntValue("COUCHPLAY_LOG_RAW") != 0;
+    const QString clean = raw ? msg : LogRedactor::redact(msg);
 
+    // Beta channel: mirror every message to the rotating file sink (no-op when null).
+    if (s_fileLogger) {
+        s_fileLogger->write(type, context, clean);
+    }
     if (s_originalHandler) {
-        s_originalHandler(type, context, msg);
+        s_originalHandler(type, context, clean);
     }
 }
 
@@ -93,6 +90,15 @@ int main(int argc, char *argv[])
     parser.addOption({QStringLiteral("exit-after-session"), QStringLiteral("Exit after the session and post hook finish")});
     parser.addOption({QStringLiteral("skip-pairing-check"),
                       QStringLiteral("Start streaming players even without a paired Moonlight client")});
+    parser.addOption({QStringLiteral("game"),
+                      QStringLiteral("Override the profile's game for matching players (steam:APPID or heroic:RUNNER:APPNAME)"),
+                      QStringLiteral("launcher:id")});
+    parser.addOption({QStringLiteral("quick"),
+                      QStringLiteral("Start a quick session for 2-4 new players without a profile (requires --launcher or --game)"),
+                      QStringLiteral("players")});
+    parser.addOption({QStringLiteral("launcher"),
+                      QStringLiteral("Launcher for players without one: a launcher name or id from Settings"),
+                      QStringLiteral("name-or-id")});
     parser.process(app);
 
     QString parseError;
@@ -106,6 +112,21 @@ int main(int argc, char *argv[])
         qWarning() << "CouchPlay singleton unavailable:" << service.errorMessage();
     }
 
+#ifdef COUCHPLAY_BETA
+    // Beta channel: enable all couchplay.* debug categories and mirror to a rotating file.
+    // QT_LOGGING_RULES still overrides this (env var > setFilterRules).
+    QLoggingCategory::setFilterRules(QStringLiteral("couchplay.*=true"));
+    const QString logDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/logs");
+    QDir().mkpath(logDir);
+    s_fileLogger = std::make_unique<RotatingFileLogger>(logDir + QStringLiteral("/couchplay.log"));
+    if (!s_fileLogger->open()) {
+        s_fileLogger.reset(); // file logging unavailable; console (verbose) still works
+    }
+#else
+    // Prod channel: keep category defaults (warnings only). QT_LOGGING_RULES still works.
+#endif
+
+    // Set Qt Quick style
     QApplication::setStyle(QStringLiteral("breeze"));
     if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE")) {
         QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
@@ -119,6 +140,9 @@ int main(int argc, char *argv[])
         {QStringLiteral("startupStart"), initialRequest.start},
         {QStringLiteral("startupExitAfterSession"), initialRequest.exitAfterSession},
         {QStringLiteral("startupSkipPairingCheck"), initialRequest.skipPairingCheck},
+        {QStringLiteral("startupGame"), initialRequest.game.toVariant()},
+        {QStringLiteral("startupQuickPlayers"), initialRequest.quickPlayers},
+        {QStringLiteral("startupLauncher"), initialRequest.launcher},
     });
     engine.rootContext()->setContextObject(new KLocalizedContext(&engine));
     engine.loadFromModule("io.github.hikaps.couchplay", "Main");
@@ -161,7 +185,10 @@ int main(int argc, char *argv[])
                          Q_EMIT commandLineBridge.launchRequested(request.profileName,
                                                                   request.start,
                                                                   request.exitAfterSession,
-                                                                  request.skipPairingCheck);
+                                                                  request.skipPairingCheck,
+                                                                  request.game.toVariant(),
+                                                                  request.quickPlayers,
+                                                                  request.launcher);
                          service.setExitValue(commandLineBridge.requestAccepted() ? 0 : 2);
                      },
                      Qt::DirectConnection);

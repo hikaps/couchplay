@@ -77,6 +77,16 @@ void SessionManager::setPresetManager(PresetManager *manager)
     }
 }
 
+void SessionManager::setDefaultRefreshRate(int hz)
+{
+    // Same range as the refresh-rate spin box in the session editor.
+    hz = qBound(30, hz, 240);
+    if (m_defaultRefreshRate != hz) {
+        m_defaultRefreshRate = hz;
+        Q_EMIT defaultRefreshRateChanged();
+    }
+}
+
 
 QString SessionManager::profilesDir() const
 {
@@ -131,6 +141,7 @@ void SessionManager::newSession()
     m_currentProfile.instances.clear();
     for (int i = 0; i < 2; ++i) {
         InstanceConfig config;
+        config.refreshRate = m_defaultRefreshRate;
         m_currentProfile.instances.append(config);
     }
 
@@ -139,6 +150,17 @@ void SessionManager::newSession()
     Q_EMIT postSessionExecutableChanged();
     Q_EMIT currentLayoutChanged();
     Q_EMIT instanceCountChanged();
+    Q_EMIT instancesChanged();
+}
+
+void SessionManager::newQuickSession(const QStringList &players)
+{
+    newSession();
+    setInstanceCount(players.size()); // clamps to 2..4; new players get m_defaultRefreshRate
+    for (int i = 0; i < m_currentProfile.instances.size(); ++i) {
+        m_currentProfile.instances[i].player = players.value(i);
+        m_currentProfile.instances[i].presetId = QString();
+    }
     Q_EMIT instancesChanged();
 }
 
@@ -209,6 +231,7 @@ bool SessionManager::saveProfile(const QString &name)
         instGroup.writeEntry("outputWidth", inst.outputWidth);
         instGroup.writeEntry("outputHeight", inst.outputHeight);
         instGroup.writeEntry("refreshRate", inst.refreshRate);
+        instGroup.writeEntry("fpsLimit", inst.fpsLimit);
         instGroup.writeEntry("scalingMode", inst.scalingMode);
         instGroup.writeEntry("filterMode", inst.filterMode);
         if (inst.gameSelection.isEmpty()) {
@@ -456,9 +479,11 @@ bool SessionManager::loadProfile(const QString &name)
         inst.outputWidth = instGroup.readEntry("outputWidth", 960);
         inst.outputHeight = instGroup.readEntry("outputHeight", 1080);
         inst.refreshRate = instGroup.readEntry("refreshRate", 60);
+        inst.fpsLimit = qBound(0, instGroup.readEntry("fpsLimit", 0), 240);
         inst.scalingMode = instGroup.readEntry("scalingMode", QStringLiteral("fit"));
         inst.filterMode = instGroup.readEntry("filterMode", QStringLiteral("linear"));
-        inst.presetId = instGroup.readEntry("presetId", QStringLiteral("steam"));
+        // Profiles saved before launchers became optional have no key and meant Steam; an empty value means "choose at start".
+        inst.presetId = instGroup.hasKey("presetId") ? instGroup.readEntry("presetId", QString()) : QStringLiteral("steam");
         if (instGroup.hasKey("gameSelection")) {
             inst.gameSelection = gameSelectionFromJson(instGroup.readEntry("gameSelection", QString()));
         } else {
@@ -697,6 +722,7 @@ void SessionManager::setInstanceCount(int count)
 
     while (m_currentProfile.instances.size() < count) {
         InstanceConfig config;
+        config.refreshRate = m_defaultRefreshRate;
         m_currentProfile.instances.append(config);
     }
 
@@ -746,6 +772,7 @@ QVariantMap SessionManager::getInstanceConfig(int index) const
     map[QStringLiteral("outputWidth")] = inst.outputWidth;
     map[QStringLiteral("outputHeight")] = inst.outputHeight;
     map[QStringLiteral("refreshRate")] = inst.refreshRate;
+    map[QStringLiteral("fpsLimit")] = inst.fpsLimit;
     map[QStringLiteral("scalingMode")] = inst.scalingMode;
     map[QStringLiteral("filterMode")] = inst.filterMode;
     map[QStringLiteral("gameSelection")] = inst.gameSelectionAsVariant();
@@ -801,6 +828,8 @@ void SessionManager::setInstanceConfig(int index, const QVariantMap &config)
         inst.outputHeight = config[QStringLiteral("outputHeight")].toInt();
     if (config.contains(QStringLiteral("refreshRate")))
         inst.refreshRate = config[QStringLiteral("refreshRate")].toInt();
+    if (config.contains(QStringLiteral("fpsLimit")))
+        inst.fpsLimit = qBound(0, config[QStringLiteral("fpsLimit")].toInt(), 240);
     if (config.contains(QStringLiteral("scalingMode")))
         inst.scalingMode = config[QStringLiteral("scalingMode")].toString();
     if (config.contains(QStringLiteral("filterMode")))
@@ -899,10 +928,9 @@ void SessionManager::setInstanceGame(int index, const QVariantMap &selection)
 void SessionManager::setInstancePreset(int index, const QString &presetId)
 {
     if (index >= 0 && index < m_currentProfile.instances.size()) {
-        const QString normalizedPresetId = presetId.isEmpty() ? QStringLiteral("steam") : presetId;
-        m_currentProfile.instances[index].presetId = normalizedPresetId;
+        m_currentProfile.instances[index].presetId = presetId;
         if (!m_currentProfile.instances[index].gameSelection.isEmpty() && m_presetManager
-            && m_currentProfile.instances[index].gameSelection.launcherId != m_presetManager->getLauncherId(normalizedPresetId)) {
+            && m_currentProfile.instances[index].gameSelection.launcherId != m_presetManager->getLauncherId(presetId)) {
             m_currentProfile.instances[index].gameSelection = {};
         }
         Q_EMIT instancesChanged();
@@ -939,7 +967,10 @@ bool SessionManager::hasPlayerDataStagingDirectories(int index) const
     if (inst.player.isEmpty() || !PlayerStore::isValidName(inst.player)) {
         return false;
     }
-    const QString presetId = inst.presetId.isEmpty() ? QStringLiteral("steam") : inst.presetId;
+    if (inst.presetId.isEmpty()) {
+        return false;
+    }
+    const QString &presetId = inst.presetId;
     const LaunchPreset preset = m_presetManager ? m_presetManager->getPreset(presetId) : LaunchPreset{};
     const QString steamMarkerPath = steamRootOverlayMarkerPath(m_presetManager, presetId);
     for (const DataDirectory &dir : preset.dataDirectories) {
@@ -960,7 +991,10 @@ QString SessionManager::playerDataFolderPath(int index)
     if (inst.player.isEmpty() || !PlayerStore::isValidName(inst.player)) {
         return QString();
     }
-    const QString presetId = inst.presetId.isEmpty() ? QStringLiteral("steam") : inst.presetId;
+    if (inst.presetId.isEmpty()) {
+        return QString();
+    }
+    const QString &presetId = inst.presetId;
 
     const QString root = playerDataStagingRoot(presetId, inst.player);
     if (!QDir().mkpath(root)) {

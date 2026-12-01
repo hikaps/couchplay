@@ -30,6 +30,8 @@ private Q_SLOTS:
     // Basic functionality tests
     void testInitialization();
     void testNewSession();
+    void testDefaultRefreshRate();
+    void testNewQuickSession();
     void testInstanceCount();
     void testCurrentLayout();
 
@@ -51,6 +53,7 @@ private Q_SLOTS:
     void testLoadProfile();
     void testPlayerKeyRoundtripAndLegacyUsername();
     void testLoadProfileLegacySharedDirectories();
+    void testEmptyLauncherRoundtrip();
     void testAudioDeviceRoundtrip();
     void testRenderResolutionRoundtrip();
     void testMigrationPreservesExistingBackup();
@@ -127,6 +130,43 @@ void TestSessionManager::testNewSession()
 
     QCOMPARE(m_sessionManager->instanceCount(), 2);
     QCOMPARE(m_sessionManager->currentLayout(), QStringLiteral("horizontal"));
+    QVERIFY(m_sessionManager->currentProfileName().isEmpty());
+}
+
+void TestSessionManager::testDefaultRefreshRate()
+{
+    m_sessionManager->setDefaultRefreshRate(120);
+    m_sessionManager->newSession();
+    QCOMPARE(m_sessionManager->getInstanceConfig(0).value(QStringLiteral("refreshRate")).toInt(), 120);
+    QCOMPARE(m_sessionManager->getInstanceConfig(1).value(QStringLiteral("refreshRate")).toInt(), 120);
+
+    // Players added later follow it too; edited players keep their own value.
+    QVariantMap edited = m_sessionManager->getInstanceConfig(0);
+    edited[QStringLiteral("refreshRate")] = 75;
+    m_sessionManager->setInstanceConfig(0, edited);
+    m_sessionManager->setInstanceCount(3);
+    QCOMPARE(m_sessionManager->getInstanceConfig(0).value(QStringLiteral("refreshRate")).toInt(), 75);
+    QCOMPARE(m_sessionManager->getInstanceConfig(2).value(QStringLiteral("refreshRate")).toInt(), 120);
+
+    // Values outside the editor's range are clamped.
+    m_sessionManager->setDefaultRefreshRate(0);
+    QCOMPARE(m_sessionManager->defaultRefreshRate(), 30);
+    m_sessionManager->setDefaultRefreshRate(1000);
+    QCOMPARE(m_sessionManager->defaultRefreshRate(), 240);
+}
+
+void TestSessionManager::testNewQuickSession()
+{
+    m_sessionManager->setDefaultRefreshRate(144);
+    const QStringList players = {QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")};
+    m_sessionManager->newQuickSession(players);
+    QCOMPARE(m_sessionManager->instanceCount(), 3);
+    for (int i = 0; i < 3; ++i) {
+        const QVariantMap config = m_sessionManager->getInstanceConfig(i);
+        QCOMPARE(config.value(QStringLiteral("player")).toString(), players.at(i));
+        QCOMPARE(config.value(QStringLiteral("presetId")).toString(), QString());
+        QCOMPARE(config.value(QStringLiteral("refreshRate")).toInt(), 144);
+    }
     QVERIFY(m_sessionManager->currentProfileName().isEmpty());
 }
 
@@ -547,6 +587,28 @@ void TestSessionManager::testRenderResolutionRoundtrip()
     QVERIFY(m_sessionManager->getInstanceConfig(1).value(KEY("renderResolution")).toString().isEmpty());
 
     m_sessionManager->deleteProfile(QStringLiteral("RenderResolutionProfile"));
+}
+
+void TestSessionManager::testEmptyLauncherRoundtrip()
+{
+    m_sessionManager->newSession();
+    m_sessionManager->setInstanceCount(2);
+    m_sessionManager->setInstancePreset(0, QString());
+    QVERIFY(m_sessionManager->saveProfile(QStringLiteral("EmptyLauncher")));
+
+    // A profile saved before launchers became optional has no key and meant Steam
+    const QString path = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+        + QStringLiteral("/profiles/EmptyLauncher.conf");
+    {
+        KConfig config(path, KConfig::SimpleConfig);
+        config.group(QStringLiteral("Instance1")).deleteEntry("presetId");
+        config.sync();
+    }
+
+    QVERIFY(m_sessionManager->loadProfile(QStringLiteral("EmptyLauncher")));
+    QCOMPARE(m_sessionManager->getInstanceConfig(0).value(KEY("presetId")).toString(), QString());
+    QCOMPARE(m_sessionManager->getInstanceConfig(1).value(KEY("presetId")).toString(), QStringLiteral("steam"));
+    m_sessionManager->deleteProfile(QStringLiteral("EmptyLauncher"));
 }
 
 void TestSessionManager::testLoadProfileLegacySharedDirectories()

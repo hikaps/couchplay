@@ -13,6 +13,7 @@
 #include <QDataStream>
 #include <QDebug>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QSaveFile>
 #include <QFileInfo>
@@ -25,6 +26,7 @@
 #include <KConfigGroup>
 #include <KSharedConfig>
 
+#include <sys/stat.h>
 #include <pwd.h>
 #include <unistd.h>
 
@@ -61,6 +63,38 @@ QString sandboxView(const QString &player, const QString &path)
         return QDir::homePath() + path.mid(home.length());
     }
     return path;
+}
+
+// The account Steam last logged into, from the "timestamp" of each SteamID64 entry in config/loginusers.vdf. Account
+// folders in userdata are named by the 32-bit account id, which is the SteamID64 minus a fixed base.
+QString mostRecentLoginAccount(const QString &steamRoot, const QStringList &accountIds)
+{
+    QFile file(steamRoot + QStringLiteral("/config/loginusers.vdf"));
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        return {};
+    }
+    static const QRegularExpression userLine(QStringLiteral("^\\s*\"(\\d{17})\"\\s*$"));
+    static const QRegularExpression timestampLine(QStringLiteral("^\\s*\"timestamp\"\\s+\"(\\d+)\""));
+    constexpr quint64 steamId64Base = 76561197960265728ULL;
+    QString best;
+    QString current;
+    quint64 bestTime = 0;
+    while (!file.atEnd()) {
+        const QString line = QString::fromUtf8(file.readLine());
+        const QRegularExpressionMatch user = userLine.match(line);
+        if (user.hasMatch()) {
+            const quint64 id64 = user.captured(1).toULongLong();
+            const QString accountId = id64 >= steamId64Base ? QString::number(id64 - steamId64Base) : QString();
+            current = accountIds.contains(accountId) ? accountId : QString();
+            continue;
+        }
+        const QRegularExpressionMatch stamp = timestampLine.match(line);
+        if (stamp.hasMatch() && !current.isEmpty() && stamp.captured(1).toULongLong() > bestTime) {
+            bestTime = stamp.captured(1).toULongLong();
+            best = current;
+        }
+    }
+    return best;
 }
 
 // Writes @p data to @p path with QSaveFile, creating missing parent directories
@@ -274,16 +308,24 @@ QString SteamConfigManager::getTargetSteamUserId(const QString &player) const
         return QString();
     }
 
-    // First numeric directory in userdata is the Steam user ID
+    // A player can hold several account folders; shortcuts must go to the one Steam is logged into, so prefer the
+    // most recent login and fall back to the first numeric directory
     const QDir userDataDir(steamRoot + QStringLiteral("/userdata"));
-    const QStringList entries = userDataDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
-    for (const QString &entry : entries) {
+    QStringList accountIds;
+    for (const QString &entry : userDataDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
         bool ok;
         entry.toULongLong(&ok);
         if (ok) {
-            qDebug() << "SteamConfigManager: Found Steam ID" << entry << "for player" << player;
-            return entry;
+            accountIds.append(entry);
         }
+    }
+    if (!accountIds.isEmpty()) {
+        QString account = mostRecentLoginAccount(steamRoot, accountIds);
+        if (account.isEmpty()) {
+            account = accountIds.constFirst();
+        }
+        qDebug() << "SteamConfigManager: Found Steam ID" << account << "for player" << player;
+        return account;
     }
 
     qWarning() << "SteamConfigManager: Steam userdata not found for" << player;
@@ -1058,6 +1100,89 @@ bool SteamConfigManager::cleanupLibrarySharing(const QString &player)
     return true;
 }
 
+static bool isToolDirName(const QString &name)
+{
+    return name.startsWith(QStringLiteral("Proton")) || name.startsWith(QStringLiteral("SteamLinuxRuntime"));
+}
+
+// A whiteout is a character device with device number 0:0; overlayfs writes one for every file deleted from a lower layer.
+static bool isWhiteout(const QString &path)
+{
+    struct stat st;
+    return ::lstat(QFile::encodeName(path).constData(), &st) == 0 && S_ISCHR(st.st_mode) && st.st_rdev == 0;
+}
+
+QStringList SteamConfigManager::clearToolWhiteouts(const QString &upperDir)
+{
+    QStringList cleared;
+    const QDir upper(upperDir);
+    const QStringList names = upper.entryList(QDir::AllEntries | QDir::System | QDir::Hidden | QDir::NoDotAndDotDot);
+    for (const QString &name : names) {
+        if (!isToolDirName(name)) {
+            continue;
+        }
+        const QString path = upper.filePath(name);
+        bool hasWhiteout = isWhiteout(path);
+        if (!hasWhiteout && QFileInfo(path).isDir()) {
+            QDirIterator it(path, QDir::AllEntries | QDir::System | QDir::Hidden | QDir::NoDotAndDotDot,
+                            QDirIterator::Subdirectories);
+            while (!hasWhiteout && it.hasNext()) {
+                hasWhiteout = isWhiteout(it.next());
+            }
+        }
+        if (!hasWhiteout) {
+            continue;
+        }
+        const bool removed = QFileInfo(path).isDir() && !QFileInfo(path).isSymLink() ? QDir(path).removeRecursively()
+                                                                                      : QFile::remove(path);
+        if (removed) {
+            cleared.append(name);
+        } else {
+            qCWarning(couchplaySteam) << "clearToolWhiteouts: Could not remove" << path;
+        }
+    }
+    return cleared;
+}
+
+QStringList SteamConfigManager::pendingToolUpdates() const
+{
+    static const QRegularExpression installDirPattern(QStringLiteral("\"installdir\"\\s+\"([^\"]*)\""));
+    static const QRegularExpression namePattern(QStringLiteral("\"name\"\\s+\"([^\"]*)\""));
+    static const QRegularExpression stateFlagsPattern(QStringLiteral("\"StateFlags\"\\s+\"(\\d+)\""));
+    static const QRegularExpression buildIdPattern(QStringLiteral("\"buildid\"\\s+\"(\\d+)\""));
+    static const QRegularExpression targetBuildIdPattern(QStringLiteral("\"TargetBuildID\"\\s+\"(\\d+)\""));
+    // StateFlags bit 2 is "update required".
+    constexpr uint updateRequired = 2;
+
+    QStringList pending;
+    for (const SteamLibraryFolder &library : m_libraries) {
+        const QDir steamApps(library.path + QStringLiteral("/steamapps"));
+        for (const QString &manifest : steamApps.entryList({QStringLiteral("appmanifest_*.acf")}, QDir::Files)) {
+            QFile file(steamApps.filePath(manifest));
+            if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+                continue;
+            }
+            const QString content = QString::fromUtf8(file.readAll());
+            const auto installDir = installDirPattern.match(content);
+            if (!installDir.hasMatch() || !isToolDirName(installDir.captured(1))) {
+                continue;
+            }
+            const uint flags = stateFlagsPattern.match(content).captured(1).toUInt();
+            const QString buildId = buildIdPattern.match(content).captured(1);
+            const QString targetBuildId = targetBuildIdPattern.match(content).captured(1);
+            const bool targetDiffers = !targetBuildId.isEmpty() && targetBuildId != QLatin1String("0")
+                && targetBuildId != buildId;
+            if (!(flags & updateRequired) && !targetDiffers) {
+                continue;
+            }
+            const QString name = namePattern.match(content).captured(1);
+            pending.append(name.isEmpty() ? installDir.captured(1) : name);
+        }
+    }
+    pending.removeDuplicates();
+    return pending;
+}
+
 bool SteamConfigManager::prepareDataDir(const DataDirectory &dir, const QString &player, QList<SandboxMount> &mounts)
 {
     if (dir.mode != QStringLiteral("overlay") || m_steamPaths.steamRoot.isEmpty()
@@ -1113,6 +1238,13 @@ bool SteamConfigManager::prepareDataDir(const DataDirectory &dir, const QString 
             if (!QDir().mkpath(mount.upper) || !QDir().mkpath(mount.work)) {
                 qCWarning(couchplaySteam) << "prepareDataDir: Cannot create overlay layer" << layer;
                 return false;
+            }
+            if (subdir == QStringLiteral("common")) {
+                const QStringList cleared = clearToolWhiteouts(mount.upper);
+                if (!cleared.isEmpty()) {
+                    qCWarning(couchplaySteam) << "prepareDataDir: Reset" << cleared << "for" << player
+                                              << "after a failed tool update hid the host's files";
+                }
             }
             mounts.append(mount);
         }
@@ -1246,14 +1378,17 @@ static QSet<QString> hostCustomToolNames(const QString &steamRoot)
     return names;
 }
 
-// The tool the desktop's Steam picked for each game on its own (priority 85, "Default" in the game's compatibility
-// settings). Steam keeps it only in compat_log.txt, appended at every start, so the newest line per game wins
+// The tool the desktop's Steam picked for each game on its own, i.e. "Default" in the game's compatibility settings.
+// Steam keeps it only in compat_log.txt, appended at every start. It records several candidates per game (85 for
+// Valve's recommended Proton, 90 or 100 for the app's own entry) and the highest priority wins, as in Steam, so the
+// highest one per game is taken; on equal priority the newest log line wins
 static QHash<QString, QString> hostDefaultTools(const QString &steamRoot)
 {
     // One start logs a few hundred lines; the tail always holds the latest
     constexpr qint64 tailBytes = 4 * 1024 * 1024;
+    constexpr int minPriority = 85;
     static const QRegularExpression defaultKey(
-        QStringLiteral("Recording non-user mapping for (\\d+) at priority 85 to tool (\\S+)"));
+        QStringLiteral("Recording non-user mapping for (\\d+) at priority (\\d+) to tool (\\S+)"));
     QHash<QString, QString> tools;
     QFile log(steamRoot + QStringLiteral("/logs/compat_log.txt"));
     if (!log.open(QIODevice::ReadOnly)) {
@@ -1263,9 +1398,15 @@ static QHash<QString, QString> hostDefaultTools(const QString &steamRoot)
         log.seek(log.size() - tailBytes);
     }
     const QString text = QString::fromUtf8(log.readAll());
+    QHash<QString, int> priorities;
     for (auto match = defaultKey.globalMatch(text); match.hasNext();) {
         const auto found = match.next();
-        tools.insert(found.captured(1), found.captured(2));
+        const int priority = found.captured(2).toInt();
+        const QString appId = found.captured(1);
+        if (priority >= minPriority && priority >= priorities.value(appId, 0)) {
+            priorities.insert(appId, priority);
+            tools.insert(appId, found.captured(3));
+        }
     }
     return tools;
 }

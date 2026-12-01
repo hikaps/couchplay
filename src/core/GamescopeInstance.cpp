@@ -3,6 +3,7 @@
 
 #include "GamescopeInstance.h"
 #include "HostProcess.h"
+#include "Logging.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -96,6 +97,10 @@ bool GamescopeInstance::start(const QVariantMap &config, int index, const QList<
     if (spec.runtimeDir.isEmpty()) {
         // The socket masks need a path; without one the host's session bus would stay reachable
         spec.runtimeDir = QStringLiteral("/run/user/%1").arg(::getuid());
+    }
+    const QString systemBus = QStringLiteral("/run/dbus/system_bus_socket");
+    if (HostProcess::hostPathExists(systemBus)) {
+        spec.maskedPaths << systemBus;
     }
     spec.padNode = config.value(QStringLiteral("padNode")).toString();
     spec.directDevices = config.value(QStringLiteral("directDevices")).toStringList();
@@ -300,7 +305,13 @@ void GamescopeInstance::onProcessFinished(int exitCode, QProcess::ExitStatus exi
     setStatus(crashed ? QStringLiteral("Crashed") : QStringLiteral("Exited unexpectedly"));
     Q_EMIT gamescopePidChanged();
     Q_EMIT runningChanged();
-    Q_EMIT errorOccurred(crashed ? QStringLiteral("crashed") : QStringLiteral("exited"));
+    // The game's own last output is the only clue to why it quit; keep it in the log and the message.
+    QString message = crashed ? QStringLiteral("crashed") : QStringLiteral("exited");
+    if (!detail.isEmpty()) {
+        qCWarning(couchplayGamescope) << "Instance" << index() << message << "- last output:\n" << detail;
+        message += QStringLiteral(":\n") + detail;
+    }
+    Q_EMIT errorOccurred(message);
     Q_EMIT stopped();
 }
 
@@ -348,6 +359,11 @@ QStringList GamescopeInstance::buildGamescopeArgs(const QVariantMap &config)
     int refreshRate = config.value(QStringLiteral("refreshRate"), 60).toInt();
     if (refreshRate > 0) {
         args << QStringLiteral("-r") << QString::number(refreshRate);
+    }
+
+    // MangoHud overlay (frame rate, frametimes) as on SteamOS; gamescope starts mangoapp itself
+    if (config.value(QStringLiteral("performanceOverlay"), false).toBool()) {
+        args << QStringLiteral("--mangoapp");
     }
 
     // Scaling mode: auto, integer, fit, fill, stretch

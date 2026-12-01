@@ -362,6 +362,80 @@ void SessionRunner::setSkipPairingCheck(bool skip)
     }
 }
 
+void SessionRunner::setGameOverride(const QVariantMap &selection)
+{
+    const GameSelection game = GameSelection::fromVariant(selection);
+    if (game.launcherId != m_gameOverride.launcherId || game.backend != m_gameOverride.backend
+        || game.gameId != m_gameOverride.gameId || game.title != m_gameOverride.title) {
+        m_gameOverride = game;
+        Q_EMIT gameOverrideChanged();
+    }
+}
+
+void SessionRunner::setLauncherOverride(const QString &launcher)
+{
+    if (launcher != m_launcherOverride) {
+        m_launcherOverride = launcher;
+        Q_EMIT launcherOverrideChanged();
+    }
+}
+
+QString SessionRunner::applyLaunchOverrides(SessionProfile &profile, const QString &launcher,
+                                            const GameSelection &game, const PresetManager &presets)
+{
+    QString fillPresetId;
+    if (!launcher.isEmpty()) {
+        if (!presets.getPreset(launcher).id.isEmpty()) {
+            fillPresetId = launcher;
+        } else {
+            QStringList matches;
+            const QList<LaunchPreset> all = presets.presets();
+            for (const LaunchPreset &preset : all) {
+                if (preset.name.compare(launcher, Qt::CaseInsensitive) == 0) {
+                    matches.append(preset.id);
+                }
+            }
+            if (matches.isEmpty()) {
+                return QStringLiteral("Unknown launcher: %1").arg(launcher);
+            }
+            if (matches.size() > 1) {
+                return QStringLiteral("Launcher name \"%1\" is ambiguous; use its id").arg(launcher);
+            }
+            fillPresetId = matches.first();
+        }
+    } else if (!game.isEmpty()) {
+        fillPresetId = game.launcherId;
+    }
+
+    for (InstanceConfig &instance : profile.instances) {
+        if (instance.presetId.isEmpty()) {
+            instance.presetId = fillPresetId;
+        }
+    }
+
+    if (!game.isEmpty()) {
+        bool matched = false;
+        for (InstanceConfig &instance : profile.instances) {
+            if (!instance.presetId.isEmpty() && presets.getLauncherId(instance.presetId) == game.launcherId) {
+                instance.gameSelection = game;
+                matched = true;
+            }
+        }
+        if (!matched) {
+            return QStringLiteral("No player in this profile uses the %1 launcher required by --game")
+                .arg(game.launcherId);
+        }
+    }
+
+    for (int i = 0; i < profile.instances.size(); ++i) {
+        if (profile.instances.at(i).presetId.isEmpty()) {
+            return QStringLiteral("No launcher set for player %1. Choose one in the profile or pass --launcher or --game.")
+                .arg(i + 1);
+        }
+    }
+    return QString();
+}
+
 bool SessionRunner::start()
 {
     if (!m_sessionManager) {
@@ -387,7 +461,7 @@ bool SessionRunner::start()
     m_startingSnapshot = {};
     m_hasStartingProfile = false;
 
-    const SessionProfile profile = m_sessionManager->currentProfile();
+    SessionProfile profile = m_sessionManager->currentProfile();
     const int instanceCount = profile.instances.size();
     if (instanceCount < 1) {
         Q_EMIT errorOccurred(QStringLiteral("No instances configured"));
@@ -396,6 +470,12 @@ bool SessionRunner::start()
     }
     if (!m_presetManager) {
         Q_EMIT errorOccurred(QStringLiteral("No preset manager configured"));
+        setStatus(QStringLiteral("Error"));
+        return false;
+    }
+    const QString overrideError = applyLaunchOverrides(profile, m_launcherOverride, m_gameOverride, *m_presetManager);
+    if (!overrideError.isEmpty()) {
+        Q_EMIT errorOccurred(overrideError);
         setStatus(QStringLiteral("Error"));
         return false;
     }
@@ -418,8 +498,7 @@ bool SessionRunner::start()
     m_startingSnapshot.shareSteamLibraries = m_steamConfigManager && m_steamConfigManager->shareLibraryEnabled();
     m_startingSnapshot.syncHeroicShortcuts = m_heroicConfigManager && m_heroicConfigManager->syncShortcutsEnabled();
     for (int i = 0; i < instanceCount; ++i) {
-        const QString presetId = profile.instances[i].presetId.isEmpty()
-            ? QStringLiteral("steam") : profile.instances[i].presetId;
+        const QString &presetId = profile.instances[i].presetId;
         const LaunchPreset preset = m_presetManager->getPreset(presetId);
         if (preset.id.isEmpty()) {
             Q_EMIT errorOccurred(QStringLiteral("Launch preset not found: %1").arg(presetId));
@@ -482,6 +561,17 @@ bool SessionRunner::start()
             && (m_startingSnapshot.syncSteamShortcuts || selectedShortcut);
     }
     if (steamRequired && m_steamConfigManager) m_steamConfigManager->refreshSourceAccounts();
+    if (steamRequired && m_steamConfigManager && m_startingSnapshot.shareSteamLibraries) {
+        const QStringList staleTools = m_steamConfigManager->pendingToolUpdates();
+        if (!staleTools.isEmpty()) {
+            qCWarning(couchplaySteam) << "Host Steam tools have an update pending:" << staleTools;
+            if (!m_ignoreStaleTools) {
+                m_startingSnapshot = {};
+                Q_EMIT staleToolsDetected(staleTools);
+                return false;
+            }
+        }
+    }
     if (steamShortcutsNeeded && m_steamConfigManager) {
         if (!m_steamConfigManager->sourceAccountAvailable()) {
             Q_EMIT errorOccurred(m_steamConfigManager->sourceAccountError());
@@ -517,6 +607,14 @@ bool SessionRunner::start()
     m_preHookCompleted = true;
     continueStart();
     return true;
+}
+
+bool SessionRunner::startIgnoringStaleTools()
+{
+    m_ignoreStaleTools = true;
+    const bool started = start();
+    m_ignoreStaleTools = false;
+    return started;
 }
 
 void SessionRunner::continueStart()
@@ -690,8 +788,8 @@ void SessionRunner::continueStartAfterDisplays()
         config[QStringLiteral("scalingMode")] = instConfig.scalingMode;
         config[QStringLiteral("filterMode")] = instConfig.filterMode;
         config[QStringLiteral("borderless")] = m_settingsManager ? m_settingsManager->borderlessWindows() : false;
-        const QString presetId = instConfig.presetId.isEmpty() ? QStringLiteral("steam") : instConfig.presetId;
-        config[QStringLiteral("presetId")] = presetId;
+        config[QStringLiteral("performanceOverlay")] = m_settingsManager ? m_settingsManager->performanceOverlay() : false;
+        config[QStringLiteral("presetId")] = instConfig.presetId;
         config[QStringLiteral("launcherId")] = m_startingSnapshot.presets.at(i).launcherId;
         const LaunchCommand &command = m_startingSnapshot.launchCommands.at(i);
         QStringList gameCommand = QStringList{command.program} + command.arguments;
@@ -701,6 +799,23 @@ void SessionRunner::continueStartAfterDisplays()
             // Steam's command line: Halo Infinite crashes at its Xbox sign-in with it.
             const QString address = QStringLiteral("127.0.0.1:%1").arg(steamIpcPorts.at(nextSteamIpcPort++));
             config[QStringLiteral("steamIpcAddress")] = address;
+        }
+        if (instConfig.fpsLimit > 0) {
+            // The cap comes from MangoHud's layer in the game process; the mangohud launcher also preloads the OpenGL
+            // hooks. Set on the game only: on the whole sandbox it would also reach gamescope's mangoapp. no_display
+            // keeps the layer's own HUD hidden. The game follows mangohud, so env never reads its path as VAR=value.
+            const QString mangohudName = QStringLiteral("mangohud");
+            const QString mangohud = m_toolFinder ? m_toolFinder(mangohudName) : HostProcess::hostFindExecutable(mangohudName);
+            if (mangohud.isEmpty()) {
+                Q_EMIT errorOccurred(
+                    QStringLiteral("MangoHud is not installed on the host, so the FPS limit for player %1 was ignored").arg(i + 1));
+            } else {
+                gameCommand = QStringList{QStringLiteral("env"),
+                                          QStringLiteral("MANGOHUD=1"),
+                                          QStringLiteral("MANGOHUD_CONFIG=fps_limit=%1,no_display").arg(instConfig.fpsLimit),
+                                          mangohud}
+                    + gameCommand;
+            }
         }
         config[QStringLiteral("gameCommand")] = QVariant::fromValue(gameCommand);
         config[QStringLiteral("workingDirectory")] = command.workingDirectory;
@@ -1017,6 +1132,10 @@ bool SessionRunner::startPadForwarders()
         const QList<int> events = m_deviceManager->getDevicesForInstance(i);
         for (int eventNumber : events) {
             const QVariantMap device = m_deviceManager->getDevice(eventNumber);
+            qCDebug(couchplayCore) << "Instance" << i << "gets device" << device.value(QStringLiteral("name")).toString()
+                                   << device.value(QStringLiteral("path")).toString() << "type"
+                                   << device.value(QStringLiteral("type")).toString() << "stableId"
+                                   << device.value(QStringLiteral("stableId")).toString();
             const QString path = device.value(QStringLiteral("path")).toString();
             if (!path.startsWith(QLatin1String("/dev/input/event"))) {
                 continue;
@@ -1063,15 +1182,14 @@ bool SessionRunner::setupSessionResources()
 
     for (int i = 0; i < profile.instances.size(); ++i) {
         const QString &username = profile.instances[i].player;
-        const QString presetId = profile.instances[i].presetId.isEmpty()
-            ? QStringLiteral("steam") : profile.instances[i].presetId;
+        const QString presetId = profile.instances[i].presetId;
         if (username.isEmpty()) {
             continue;
         }
 
         const LaunchPreset preset = m_hasStartingProfile && i < m_startingSnapshot.presets.size()
             ? m_startingSnapshot.presets.at(i)
-            : m_presetManager->getPreset(presetId.isEmpty() ? QStringLiteral("steam") : presetId);
+            : m_presetManager->getPreset(presetId);
         const QStringList requiredIntegrations = preset.requiredIntegrations;
         const bool selectedSteamShortcut = profile.instances[i].gameSelection.launcherId == QStringLiteral("steam")
             && profile.instances[i].gameSelection.backend == QStringLiteral("shortcut");
@@ -1593,6 +1711,9 @@ void SessionRunner::onInstanceStarted()
                                                               SunshineConfig::BASE_PORT).toInt());
         spec.bitrate = instConfig.streamBitrate;
         spec.codec = instConfig.streamCodec;
+        if (m_settingsManager) {
+            spec.encoder = m_settingsManager->streamEncoder();
+        }
         spec.displayName = QStringLiteral("CouchPlay – Player %1 (%2)").arg(idx + 1).arg(instConfig.player);
         if (spec.port < 0 || !m_streamManager) {
             beginFinalization(true, QStringLiteral("Player %1: no free Sunshine ports").arg(idx + 1));
@@ -1674,7 +1795,7 @@ void SessionRunner::onInstanceError(const QString &message)
     if (!m_active && !m_hasStartingProfile) {
         return;
     }
-    if (m_sessionStartupComplete && message == QStringLiteral("exited")) {
+    if (m_sessionStartupComplete && message.startsWith(QLatin1String("exited"))) {
         return;
     }
     auto *instance = qobject_cast<GamescopeInstance *>(sender());

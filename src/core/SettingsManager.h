@@ -28,12 +28,14 @@ class SettingsManager : public QObject
     Q_PROPERTY(QString scalingMode READ scalingMode WRITE setScalingMode NOTIFY scalingModeChanged)
     Q_PROPERTY(QString filterMode READ filterMode WRITE setFilterMode NOTIFY filterModeChanged)
     Q_PROPERTY(bool borderlessWindows READ borderlessWindows WRITE setBorderlessWindows NOTIFY borderlessWindowsChanged)
+    Q_PROPERTY(bool performanceOverlay READ performanceOverlay WRITE setPerformanceOverlay NOTIFY performanceOverlayChanged)
 
     // Device settings
     Q_PROPERTY(QStringList ignoredDevices READ ignoredDevices WRITE setIgnoredDevices NOTIFY ignoredDevicesChanged)
 
     // Streaming settings
     Q_PROPERTY(QString sunshinePath READ sunshinePath WRITE setSunshinePath NOTIFY sunshinePathChanged)
+    Q_PROPERTY(QString streamEncoder READ streamEncoder WRITE setStreamEncoder NOTIFY streamEncoderChanged)
 
 public:
     explicit SettingsManager(QObject *parent = nullptr);
@@ -77,6 +79,13 @@ public:
     }
     void setBorderlessWindows(bool value);
 
+    /// Shows Gamescope's MangoHud overlay (--mangoapp) in every player window
+    bool performanceOverlay() const
+    {
+        return m_performanceOverlay;
+    }
+    void setPerformanceOverlay(bool value);
+
     // Device settings
     QStringList ignoredDevices() const
     {
@@ -90,6 +99,13 @@ public:
         return m_sunshinePath;
     }
     void setSunshinePath(const QString &value);
+
+    /// Sunshine video encoder: auto | vaapi | nvenc | vulkan | software
+    QString streamEncoder() const
+    {
+        return m_streamEncoder;
+    }
+    void setStreamEncoder(const QString &value);
 
     /**
      * Sunshine executable to launch on the host: the configured path, or the first
@@ -111,8 +127,10 @@ Q_SIGNALS:
     void scalingModeChanged();
     void filterModeChanged();
     void borderlessWindowsChanged();
+    void performanceOverlayChanged();
     void ignoredDevicesChanged();
     void sunshinePathChanged();
+    void streamEncoderChanged();
 
 private:
     void loadSettings();
@@ -127,10 +145,12 @@ private:
     QString m_scalingMode = QStringLiteral("fit");
     QString m_filterMode = QStringLiteral("linear");
     bool m_borderlessWindows = true;
+    bool m_performanceOverlay = false;
 
     // Device settings
     QStringList m_ignoredDevices;
 
     // Streaming settings
     QString m_sunshinePath;
+    QString m_streamEncoder = QStringLiteral("auto");
 };

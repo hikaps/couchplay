@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "LaunchTypes.h"
+
 #include <QString>
 #include <QStringList>
 
@@ -12,10 +14,13 @@ struct CommandLineRequest
     bool start = false;
     bool exitAfterSession = false;
     bool skipPairingCheck = false;
+    GameSelection game;
+    int quickPlayers = 0;
+    QString launcher;
 
     bool requested() const
     {
-        return !profileName.isEmpty();
+        return !profileName.isEmpty() || quickPlayers > 0;
     }
 };
 

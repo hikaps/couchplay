@@ -30,6 +30,7 @@ struct InstanceConfig {
     Q_PROPERTY(int outputWidth MEMBER outputWidth)
     Q_PROPERTY(int outputHeight MEMBER outputHeight)
     Q_PROPERTY(int refreshRate MEMBER refreshRate)
+    Q_PROPERTY(int fpsLimit MEMBER fpsLimit)
     Q_PROPERTY(QString scalingMode MEMBER scalingMode)
     Q_PROPERTY(QString filterMode MEMBER filterMode)
     Q_PROPERTY(QList<int> devices MEMBER devices)
@@ -53,6 +54,7 @@ public:
     int outputWidth = 960;
     int outputHeight = 1080;
     int refreshRate = 60;
+    int fpsLimit = 0; // Frames per second cap for the game; 0 = no limit (needs MangoHud on the host)
     QString scalingMode = QStringLiteral("fit");
     QString filterMode = QStringLiteral("linear");
     QList<int> devices; // Runtime: current event numbers
@@ -127,6 +129,7 @@ class SessionManager : public QObject
     Q_PROPERTY(QString preSessionExecutable READ preSessionExecutable WRITE setPreSessionExecutable NOTIFY preSessionExecutableChanged)
     Q_PROPERTY(QString postSessionExecutable READ postSessionExecutable WRITE setPostSessionExecutable NOTIFY postSessionExecutableChanged)
     Q_PROPERTY(PresetManager *presetManager READ presetManager WRITE setPresetManager NOTIFY presetManagerChanged)
+    Q_PROPERTY(int defaultRefreshRate READ defaultRefreshRate WRITE setDefaultRefreshRate NOTIFY defaultRefreshRateChanged)
 
 public:
     explicit SessionManager(QObject *parent = nullptr);
@@ -137,6 +140,11 @@ public:
         return m_presetManager;
     }
     void setPresetManager(PresetManager *manager);
+    int defaultRefreshRate() const
+    {
+        return m_defaultRefreshRate;
+    }
+    void setDefaultRefreshRate(int hz);
 
     // Profile management
     Q_INVOKABLE bool saveProfile(const QString &name);
@@ -147,6 +155,7 @@ public:
 
     // Current session
     Q_INVOKABLE void newSession();
+    Q_INVOKABLE void newQuickSession(const QStringList &players);
     Q_INVOKABLE QVariantMap getInstanceConfig(int index) const;
     Q_INVOKABLE int effectiveSunshinePort(int index) const;
     /// Indexes of players whose display is streamed to Moonlight (their controllers come from the client).
@@ -254,6 +263,7 @@ Q_SIGNALS:
     void postSessionExecutableChanged();
     void instancesChanged();
     void presetManagerChanged();
+    void defaultRefreshRateChanged();
     void errorOccurred(const QString &message);
     /**
      * @brief Emitted after a profile is successfully loaded
@@ -272,6 +282,8 @@ private:
     SessionProfile m_currentProfile;
     QList<SessionProfile> m_savedProfiles;
     PresetManager *m_presetManager = nullptr;
+    // Refresh rate of players added to a new session; the QML side keeps it in step with the main display.
+    int m_defaultRefreshRate = 60;
 };
 
 /**

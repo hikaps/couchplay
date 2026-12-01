@@ -471,9 +471,9 @@ Kirigami.ScrollablePage {
                 
                 property string currentPresetId: {
                     void(cardRevision)
-                    if (!cardSessionManager) return "steam"
+                    if (!cardSessionManager) return ""
                     let config = cardSessionManager.getInstanceConfig(instanceCard.index)
-                    return config?.presetId || "steam"
+                    return config?.presetId ?? ""
                 }
                 
                 property string displayValue: {
@@ -548,6 +548,7 @@ Kirigami.ScrollablePage {
                 readonly property string optionAudioDefault: i18nc("@item:inlistbox", "Default output")
                 property var cardAudioManager: root.audioManager
                 readonly property string labelRefreshRate: i18nc("@label", "Refresh Rate:")
+                readonly property string labelFpsLimit: i18nc("@label", "FPS limit:")
                 readonly property string labelScaling: i18nc("@label", "Scaling:")
                 readonly property string labelGame: i18nc("@label", "Game:")
                 readonly property string labelPlayerData: i18nc("@action:button", "Player data")
@@ -801,6 +802,7 @@ Kirigami.ScrollablePage {
                             sessionManager: instanceCard.cardSessionManager
                             instanceIndex: instanceCard.index
                             steamConfigManager: root.steamConfigManager
+                            enabled: instanceCard.currentPresetId !== ""
                             heroicConfigManager: root.heroicConfigManager
                         }
 
@@ -922,13 +924,14 @@ Kirigami.ScrollablePage {
                             Kirigami.FormData.label: instanceCard.labelVirtualResolution
                             visible: instanceCard.isStreaming
                             Layout.fillWidth: true
-                            model: ["1280x720", "1920x1080", "2560x1440", "3840x2160"]
+                            model: ["1280x720", "1280x800", "1920x1080", "2560x1440", "3840x2160"]
 
                             function updateIndex() {
-                                if (!instanceCard.cardSessionManager) { currentIndex = 1; return }
+                                const fallback = model.indexOf("1920x1080")
+                                if (!instanceCard.cardSessionManager) { currentIndex = fallback; return }
                                 let res = instanceCard.cardSessionManager.getInstanceConfig(instanceCard.index).virtualResolution || "1920x1080"
                                 let idx = model.indexOf(res)
-                                currentIndex = idx >= 0 ? idx : 1
+                                currentIndex = idx >= 0 ? idx : fallback
                             }
 
                             Component.onCompleted: { updateIndex() }
@@ -1197,6 +1200,31 @@ Kirigami.ScrollablePage {
                                 if (root.sessionManager) {
                                     var config = root.sessionManager.getInstanceConfig(instanceCard.index)
                                     config.refreshRate = value
+                                    root.sessionManager.setInstanceConfig(instanceCard.index, config)
+                                }
+                            }
+                        }
+
+                        Controls.SpinBox {
+                            id: fpsLimitSpin
+                            objectName: "spinFpsLimit"
+                            Accessible.role: Accessible.SpinBox
+                            Accessible.name: instanceCard.labelFpsLimit
+                            Kirigami.FormData.label: instanceCard.labelFpsLimit
+                            from: 0
+                            to: 240
+                            value: root.sessionManager ? root.sessionManager.getInstanceConfig(instanceCard.index).fpsLimit : 0
+                            textFromValue: function(value) { return value === 0 ? i18nc("@item no frame rate limit", "Off") : value + " FPS" }
+                            valueFromText: function(text) { return parseInt(text) || 0 }
+
+                            Controls.ToolTip.text: i18nc("@info:tooltip", "Caps this player's game frame rate. Needs MangoHud installed on the host.")
+                            Controls.ToolTip.visible: hovered
+                            Controls.ToolTip.delay: 1000
+
+                            onValueModified: {
+                                if (root.sessionManager) {
+                                    var config = root.sessionManager.getInstanceConfig(instanceCard.index)
+                                    config.fpsLimit = value
                                     root.sessionManager.setInstanceConfig(instanceCard.index, config)
                                 }
                             }

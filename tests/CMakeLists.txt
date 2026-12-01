@@ -129,6 +129,7 @@ endfunction()
 
 add_couchplay_test(test_commandlineoptions)
 add_couchplay_test(test_signalbridge)
+add_couchplay_test(test_logredactor)
 # Add test executables
 add_couchplay_test(test_steamshortcutmanager)
 add_couchplay_test(test_steamregistration)
@@ -162,6 +163,7 @@ add_couchplay_test(test_sandboxcommand)
 add_couchplay_test(test_playerstore)
 add_couchplay_test(test_playerfiles)
 add_couchplay_test(test_hoststatus)
+add_couchplay_test(test_logging)
 
 # couchplay-padfwd's pure translation/chord logic (C), tested without uinput
 add_executable(test_padmap
