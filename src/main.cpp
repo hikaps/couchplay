@@ -36,6 +36,7 @@
 #include "core/PlayerStore.h"
 
 #include <QFile>
+#include <QJsonDocument>
 #include <QTextStream>
 #include <QDateTime>
 #include <QStandardPaths>
@@ -67,8 +68,8 @@ void couchplayMessageHandler(QtMsgType type, const QMessageLogContext &context, 
     }
 }
 
-// --player-info: print what is stored for players and exit. It runs before the GUI exists, so it also works over SSH
-// and next to a running CouchPlay. The output is masked like the logs, because it gets pasted into issues.
+// --player-info: print what is stored for players as JSON (schema in PlayerReport.h) and exit, so other tools can use
+// it. Paths are real, not masked. It needs no GUI, so it also works over SSH and next to a running CouchPlay.
 static int printPlayerInfo(int &argc, char **argv, const QString &which)
 {
     QCoreApplication app(argc, argv);
@@ -76,20 +77,19 @@ static int printPlayerInfo(int &argc, char **argv, const QString &which)
     QCoreApplication::setOrganizationDomain(QStringLiteral("github.com"));
     QCoreApplication::setApplicationName(QStringLiteral("CouchPlay"));
 
-    const bool raw = qEnvironmentVariableIntValue("COUCHPLAY_LOG_RAW") != 0;
-    const auto clean = [raw](const QString &text) { return raw ? text : LogRedactor::redact(text); };
-
-    PlayerStore store; // also tells the redactor the player names
+    PlayerStore store;
     QStringList names = store.players();
     if (which != QStringLiteral("all")) {
         if (!store.exists(which)) {
             const QString known = names.isEmpty() ? QStringLiteral("none") : names.join(QStringLiteral(", "));
-            QTextStream(stderr) << clean(QStringLiteral("No player named \"%1\". Players: %2\n").arg(which, known));
+            QTextStream(stderr) << QStringLiteral("No player named \"%1\". Players: %2\n").arg(which, known);
             return 1;
         }
         names = {which};
     }
-    QTextStream(stdout) << clean(PlayerReport::build(names));
+    QFile out;
+    out.open(stdout, QIODevice::WriteOnly);
+    out.write(QJsonDocument(PlayerReport::build(names)).toJson(QJsonDocument::Indented));
     return 0;
 }
 
@@ -142,7 +142,7 @@ int main(int argc, char *argv[])
                       QStringLiteral("name-or-id")});
     parser.addOption({QStringLiteral("player-info"),
                       QStringLiteral("Print what is stored for a player (home, Steam and Heroic prefixes, library layers, "
-                                     "Sunshine state) and exit; personal data is masked unless COUCHPLAY_LOG_RAW=1"),
+                                     "Sunshine state) as JSON and exit"),
                       QStringLiteral("name|all")});
     parser.process(app);
 
