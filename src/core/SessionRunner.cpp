@@ -14,6 +14,7 @@
 #include "StreamManager.h"
 #include "SunshineConfig.h"
 #include "PlayerFiles.h"
+#include "PlayerReport.h"
 #include "PlayerStore.h"
 #include "WindowManager.h"
 #include "VirtualDisplayManager.h"
@@ -24,6 +25,7 @@
 #include <QDBusInterface>
 #include <QDBusReply>
 #include <QDebug>
+#include <QJsonDocument>
 #include <QDir>
 #include <QGuiApplication>
 #include <QMetaObject>
@@ -729,6 +731,14 @@ void SessionRunner::continueStartAfterDisplays()
     if (!setupSessionResources()) {
         beginFinalization(true, QStringLiteral("Failed to set up data directories"));
         return;
+    }
+    // Debug aid: what each player has stored (Proton/Heroic prefixes, library layers, Sunshine state) at session start.
+    for (int i = 0; i < instanceCount; ++i) {
+        const QString &player = profile.instances[i].player;
+        if (!player.isEmpty()) {
+            qCDebug(couchplayCore).noquote()
+                << "Instance" << i << "player data:" << QJsonDocument(PlayerReport::build({player})).toJson(QJsonDocument::Compact);
+        }
     }
     const QString steamLauncherId = QStringLiteral("steam");
     const int steamInstanceCount = static_cast<int>(std::count_if(
