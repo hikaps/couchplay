@@ -295,7 +295,8 @@ private Q_SLOTS:
     void testCommandOverrideMountsPathsForEveryPlayer();
     void testCommandOverrideMissingMountFails();
     void testCommandOverrideMountModes();
-    void testCommandOverrideWritableMountNeedsFolderBelowHome();
+    void testCommandOverrideWritableMountKeepsOutsideHomePath();
+    void testCommandOverrideWritableMountNeedsFolder();
     void testEmptyLauncherWithoutOverrideFails();
     void testSunshineGamepadUniqGroupsDevices();
     void testSunshineGamepadSingleStreamerFallback();
@@ -1449,17 +1450,39 @@ void TestSessionRunner::testCommandOverrideMountModes()
     m_runner->stop();
 }
 
-void TestSessionRunner::testCommandOverrideWritableMountNeedsFolderBelowHome()
+void TestSessionRunner::testCommandOverrideWritableMountKeepsOutsideHomePath()
+{
+    twoPlayerPreset(QStringLiteral("Emu"));
+    m_sessionManager->setInstancePreset(0, QString());
+    m_sessionManager->setInstancePreset(1, QString());
+    QTemporaryDir outside; // not below the (temporary) home
+    QVERIFY(outside.isValid());
+    const QString game = QDir::cleanPath(outside.path());
+    m_runner->setCommandOverride({{QStringLiteral("argv"), QStringList{QStringLiteral("/usr/bin/true")}},
+                                  {QStringLiteral("mounts"), QStringList{QStringLiteral("overlay:") + game}}});
+    QVERIFY(m_runner->start());
+    QTRY_COMPARE(m_log.configs.size(), 2);
+    for (int i = 0; i < 2; ++i) {
+        const QList<SandboxMount> mounts = m_runner->m_instanceMounts.value(i);
+        QCOMPARE(mounts.size(), 1);
+        QCOMPARE(mounts.constFirst().kind, SandboxMount::Overlay);
+        QCOMPARE(mounts.constFirst().source, game);
+        QCOMPARE(mounts.constFirst().target, game);
+    }
+    m_runner->stop();
+}
+
+void TestSessionRunner::testCommandOverrideWritableMountNeedsFolder()
 {
     twoPlayerPreset(QStringLiteral("Emu"));
     m_sessionManager->setInstancePreset(0, QString());
     m_sessionManager->setInstancePreset(1, QString());
     m_runner->setCommandOverride({{QStringLiteral("argv"), QStringList{QStringLiteral("/usr/bin/true")}},
-                                  {QStringLiteral("mounts"), QStringList{QStringLiteral("overlay:/usr")}}});
+                                  {QStringLiteral("mounts"), QStringList{QStringLiteral("overlay:/usr/bin/true")}}});
     QSignalSpy errorSpy(m_runner, &SessionRunner::errorOccurred);
     QVERIFY(!m_runner->start());
     QVERIFY(!errorSpy.isEmpty());
-    QVERIFY(errorSpy.constLast().constFirst().toString().contains(QStringLiteral("needs a folder below your home")));
+    QVERIFY(errorSpy.constLast().constFirst().toString().contains(QStringLiteral("needs a folder")));
     QVERIFY(m_log.configs.isEmpty());
 }
 

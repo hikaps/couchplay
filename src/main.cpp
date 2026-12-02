@@ -205,8 +205,8 @@ int main(int argc, char *argv[])
     parser.addOption({QStringLiteral("mount"),
                       QStringLiteral("With a command after --: a host folder the players need (repeatable), as "
                                      "PATH[:ro|:rw|:overlay]. ro (default) is read-only, rw is shared read-write, "
-                                     "overlay gives each player a private writable layer. rw and overlay need a folder "
-                                     "below your home"),
+                                     "overlay gives each player a private writable layer. rw and overlay need an "
+                                     "existing folder, anywhere on the host"),
                       QStringLiteral("path")});
     parser.addPositionalArgument(QStringLiteral("command"),
                                  QStringLiteral("With --quick: a program and its arguments to run for every player, "

@@ -534,8 +534,6 @@ bool SessionRunner::start()
             command.environment = m_commandOverride.value(QStringLiteral("env")).toStringList();
             // --mount entries are "MODE:PATH" with MODE ro, rw or overlay: read-only, shared read-write, or a private
             // writable layer per player. They use the same directory modes as a launcher's data directories.
-            const QString desktopHome = QDir::homePath();
-            const QString canonicalDesktopHome = QFileInfo(desktopHome).canonicalFilePath();
             for (const QString &entry : m_commandOverride.value(QStringLiteral("mounts")).toStringList()) {
                 const qsizetype colon = entry.indexOf(QLatin1Char(':'));
                 const QString mode = entry.left(colon);
@@ -543,10 +541,8 @@ bool SessionRunner::start()
                 QString mountError;
                 if (!QFileInfo::exists(path)) {
                     mountError = QStringLiteral("--mount path does not exist: %1").arg(path);
-                } else if (mode != QStringLiteral("ro")
-                           && (!QFileInfo(path).isDir()
-                               || mapHomeRelativePath(path, desktopHome, canonicalDesktopHome).kind != HomePathKind::Relative)) {
-                    mountError = QStringLiteral("--mount %1:%2 needs a folder below your home").arg(mode, path);
+                } else if (mode != QStringLiteral("ro") && !QFileInfo(path).isDir()) {
+                    mountError = QStringLiteral("--mount %1:%2 needs a folder").arg(mode, path);
                 }
                 if (!mountError.isEmpty()) {
                     Q_EMIT errorOccurred(mountError);
@@ -1451,17 +1447,24 @@ bool SessionRunner::setupSessionResources()
                 allSucceeded = false;
                 continue;
             }
-            QString targetAlias;
-            if (dir.mode == QStringLiteral("copy") && mapping.kind == HomePathKind::External) {
-                targetAlias = QStringLiteral(".couchplay/copies/")
-                    + PlayerFiles::dataDirectoryStagingSlug(dir.path, compositorHome);
-            } else if (mapping.kind == HomePathKind::Relative) {
-                targetAlias = mapping.relativePath;
-            } else {
-                targetAlias = QStringLiteral(".couchplay/mounts") + QDir::cleanPath(dir.path);
-            }
             const QString source = QDir::cleanPath(dir.path);
-            const QString target = compositorHome + QLatin1Char('/') + targetAlias;
+            QString target;
+            if (preset.id == QStringLiteral("command")
+                && (dir.mode == QStringLiteral("bind") || dir.mode == QStringLiteral("overlay"))) {
+                // A command is started at the real path of its files, so writable mounts replace that very path
+                target = source;
+            } else {
+                QString targetAlias;
+                if (dir.mode == QStringLiteral("copy") && mapping.kind == HomePathKind::External) {
+                    targetAlias = QStringLiteral(".couchplay/copies/")
+                        + PlayerFiles::dataDirectoryStagingSlug(dir.path, compositorHome);
+                } else if (mapping.kind == HomePathKind::Relative) {
+                    targetAlias = mapping.relativePath;
+                } else {
+                    targetAlias = QStringLiteral(".couchplay/mounts") + QDir::cleanPath(dir.path);
+                }
+                target = compositorHome + QLatin1Char('/') + targetAlias;
+            }
 
             if (dir.mode == QStringLiteral("acl")) {
                 // "Access original folder": read-only at its own path when it lies below the home.
