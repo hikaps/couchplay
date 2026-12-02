@@ -839,14 +839,21 @@ void SessionRunner::continueStartAfterDisplays()
         if (!command.environment.isEmpty()) {
             gameCommand = QStringList{QStringLiteral("env")} + command.environment + gameCommand;
         }
-        if (m_startingSnapshot.presets.at(i).launcherId == steamLauncherId) {
+        const bool isSteam = m_startingSnapshot.presets.at(i).launcherId == steamLauncherId;
+        if (isSteam) {
             // Steam and its games read the private address from the environment
             // (GamescopeInstance). Do not also pass -master_ipc_name_override on
             // Steam's command line: Halo Infinite crashes at its Xbox sign-in with it.
             const QString address = QStringLiteral("127.0.0.1:%1").arg(steamIpcPorts.at(nextSteamIpcPort++));
             config[QStringLiteral("steamIpcAddress")] = address;
         }
-        if (instConfig.fpsLimit > 0) {
+        if (isSteam && instConfig.fpsLimit > 0) {
+            // Not MangoHud: wrapping the Steam client loads the layer into everything Steam starts, and Steam then
+            // hangs on its loading screen. Gamescope's nested --framerate-limit does nothing on current builds, so
+            // the cap is the nested refresh rate, which vsynced games follow.
+            config[QStringLiteral("refreshRate")] = instConfig.refreshRate > 0 ? qMin(instConfig.refreshRate, instConfig.fpsLimit)
+                                                                                  : instConfig.fpsLimit;
+        } else if (instConfig.fpsLimit > 0) {
             // The cap comes from MangoHud's layer in the game process; the mangohud launcher also preloads the OpenGL
             // hooks. Set on the game only: on the whole sandbox it would also reach gamescope's mangoapp. no_display
             // keeps the layer's own HUD hidden. The game follows mangohud, so env never reads its path as VAR=value.

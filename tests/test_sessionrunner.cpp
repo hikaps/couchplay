@@ -249,6 +249,7 @@ private Q_SLOTS:
     // Launch config and pad forwarders
     void testLaunchConfigCarriesPlayerHomeAndPad();
     void testFpsLimitWrapsGameCommandWithMangoHud();
+    void testFpsLimitOnSteamLowersRefreshRateInsteadOfWrappingSteam();
     void testFpsLimitWithoutMangoHudWarnsAndRunsUncapped();
     void testPadForwarderFailureAbortsStartup();
     void testTeardownStopsPadForwarders();
@@ -694,6 +695,34 @@ void TestSessionRunner::testFpsLimitWrapsGameCommandWithMangoHud()
                           QStringLiteral("/usr/bin/mangohud"),
                           QStringLiteral("/usr/bin/true")}));
     QCOMPARE(m_log.configs.at(1).value(QStringLiteral("gameCommand")).toStringList().value(0), QStringLiteral("/usr/bin/true"));
+    m_runner->stop();
+}
+
+void TestSessionRunner::testFpsLimitOnSteamLowersRefreshRateInsteadOfWrappingSteam()
+{
+    QTemporaryDir bin;
+    QVERIFY(bin.isValid());
+    const QString steamStub = bin.filePath(QStringLiteral("steam"));
+    QVERIFY(QFile::copy(QStringLiteral("/usr/bin/true"), steamStub));
+    const QString steamPreset = m_presetManager->addCustomPreset(QStringLiteral("Steam fps"), steamStub);
+    QVERIFY(m_presetManager->setRequiredIntegrations(steamPreset, {}));
+    m_sessionManager->setInstanceCount(2);
+    for (int i = 0; i < 2; ++i) {
+        m_sessionManager->setInstanceUser(i, QStringLiteral("player%1").arg(i + 1));
+        m_sessionManager->setInstancePreset(i, steamPreset);
+        m_sessionManager->setInstanceConfig(i, {{QStringLiteral("refreshRate"), 60}});
+    }
+    m_sessionManager->setInstanceConfig(0, {{QStringLiteral("fpsLimit"), 30}});
+    m_sessionManager->setInstanceConfig(1, {{QStringLiteral("fpsLimit"), 144}}); // above the refresh rate: no change
+
+    QVERIFY(m_runner->start());
+    QTRY_COMPARE_WITH_TIMEOUT(m_log.configs.size(), 2, 3000);
+    QCOMPARE(m_log.configs.at(0).value(QStringLiteral("refreshRate")).toInt(), 30);
+    QCOMPARE(m_log.configs.at(1).value(QStringLiteral("refreshRate")).toInt(), 60);
+    for (const QVariantMap &config : m_log.configs) {
+        // Steam itself must never be run under MangoHud
+        QCOMPARE(config.value(QStringLiteral("gameCommand")).toStringList(), (QStringList{steamStub}));
+    }
     m_runner->stop();
 }
 
