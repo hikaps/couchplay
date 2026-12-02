@@ -140,6 +140,12 @@ CommandLineRequest CommandLineOptions::parse(const QStringList &arguments, QStri
                 return {};
             }
             request.commandDir = arguments.at(++index);
+        } else if (argument == QStringLiteral("--mount")) {
+            if (index + 1 >= arguments.size() || !QDir::isAbsolutePath(arguments.at(index + 1))) {
+                fail(QStringLiteral("--mount requires an absolute path"));
+                return {};
+            }
+            request.commandMounts.append(arguments.at(++index));
         } else if (argument == QStringLiteral("--player-info")) {
             if (!request.playerInfo.isEmpty() || index + 1 >= arguments.size() || arguments.at(index + 1).isEmpty()
                 || arguments.at(index + 1).startsWith(QLatin1Char('-'))) {
@@ -156,14 +162,15 @@ CommandLineRequest CommandLineOptions::parse(const QStringList &arguments, QStri
     if (!request.playerInfo.isEmpty()
         && (!request.profileName.isEmpty() || request.quickPlayers > 0 || request.start || request.exitAfterSession
             || request.skipPairingCheck || !request.game.isEmpty() || !request.launcher.isEmpty()
-            || !request.command.isEmpty() || !request.commandEnv.isEmpty() || !request.commandDir.isEmpty())) {
+            || !request.command.isEmpty() || !request.commandEnv.isEmpty() || !request.commandDir.isEmpty()
+            || !request.commandMounts.isEmpty())) {
         fail(QStringLiteral("--player-info cannot be combined with other options"));
         return {};
     }
 
     const bool hasCommand = !request.command.isEmpty();
-    if (!hasCommand && (!request.commandEnv.isEmpty() || !request.commandDir.isEmpty())) {
-        fail(QStringLiteral("--env and --cwd require a command after --"));
+    if (!hasCommand && (!request.commandEnv.isEmpty() || !request.commandDir.isEmpty() || !request.commandMounts.isEmpty())) {
+        fail(QStringLiteral("--env, --cwd and --mount require a command after --"));
         return {};
     }
     if (hasCommand && request.quickPlayers == 0) {

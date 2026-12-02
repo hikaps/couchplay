@@ -205,8 +205,21 @@ private Q_SLOTS:
         QCOMPARE(request.commandEnv, (QStringList{QStringLiteral("A=1"), QStringLiteral("B=x=y")}));
         QCOMPARE(request.commandDir, QStringLiteral("/games/foo"));
         QCOMPARE(request.commandVariant().value(QStringLiteral("argv")).toStringList(), request.command);
+        request = parse({QStringLiteral("--quick"), QStringLiteral("2"), QStringLiteral("--mount"),
+                         QStringLiteral("/a/runner"), QStringLiteral("--mount"), QStringLiteral("/b/game"),
+                         QStringLiteral("--"), QStringLiteral("umu-run")},
+                        &error);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QCOMPARE(request.commandMounts, (QStringList{QStringLiteral("/a/runner"), QStringLiteral("/b/game")}));
+        QCOMPARE(request.commandVariant().value(QStringLiteral("mounts")).toStringList(), request.commandMounts);
+
 
         const QList<QStringList> invalid = {
+            {QStringLiteral("--quick"), QStringLiteral("2"), QStringLiteral("--mount"), QStringLiteral("relative"),
+             QStringLiteral("--"), QStringLiteral("game")},
+            {QStringLiteral("--quick"), QStringLiteral("2"), QStringLiteral("--mount")},
+            {QStringLiteral("--quick"), QStringLiteral("2"), QStringLiteral("--game"), QStringLiteral("steam:1"),
+             QStringLiteral("--mount"), QStringLiteral("/a")},
             {QStringLiteral("--quick"), QStringLiteral("2"), QStringLiteral("--"), QStringLiteral("/opt/a=b/run")},
             {QStringLiteral("--quick"), QStringLiteral("2"), QStringLiteral("--")},
             {QStringLiteral("--quick"), QStringLiteral("2"), QStringLiteral("--"), QString()},

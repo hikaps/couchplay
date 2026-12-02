@@ -202,6 +202,11 @@ int main(int argc, char *argv[])
     parser.addOption({QStringLiteral("cwd"),
                       QStringLiteral("With a command after --: its working directory (made visible to the players)"),
                       QStringLiteral("directory")});
+    parser.addOption({QStringLiteral("mount"),
+                      QStringLiteral("With a command after --: a host path the players may read (repeatable); "
+                                     "give it any folder under your home the command needs, such as a Proton "
+                                     "runner or the game folder"),
+                      QStringLiteral("path")});
     parser.addPositionalArgument(QStringLiteral("command"),
                                  QStringLiteral("With --quick: a program and its arguments to run for every player, "
                                                 "e.g. --quick 2 -- umu-run /path/to/game.exe"),

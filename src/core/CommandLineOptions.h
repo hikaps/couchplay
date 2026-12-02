@@ -21,6 +21,7 @@ struct CommandLineRequest
     QStringList command; // everything after "--": a program and its arguments, run for every player of a --quick session
     QStringList commandEnv; // --env KEY=VALUE, repeatable: extra environment for that program
     QString commandDir; // --cwd: working directory of that program (its folder is made visible to the players)
+    QStringList commandMounts; // --mount PATH, repeatable: host paths made readable inside every player's sandbox
 
     bool requested() const
     {
@@ -33,7 +34,10 @@ struct CommandLineRequest
         if (command.isEmpty()) {
             return {};
         }
-        return {{QStringLiteral("argv"), command}, {QStringLiteral("env"), commandEnv}, {QStringLiteral("cwd"), commandDir}};
+        return {{QStringLiteral("argv"), command},
+                {QStringLiteral("env"), commandEnv},
+                {QStringLiteral("cwd"), commandDir},
+                {QStringLiteral("mounts"), commandMounts}};
     }
 };
 

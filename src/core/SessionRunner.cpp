@@ -532,6 +532,15 @@ bool SessionRunner::start()
             command.arguments = commandArgv.mid(1);
             command.workingDirectory = m_commandOverride.value(QStringLiteral("cwd")).toString();
             command.environment = m_commandOverride.value(QStringLiteral("env")).toStringList();
+            command.readOnlyPaths = m_commandOverride.value(QStringLiteral("mounts")).toStringList();
+            for (const QString &path : std::as_const(command.readOnlyPaths)) {
+                if (!QFileInfo::exists(path)) {
+                    Q_EMIT errorOccurred(QStringLiteral("--mount path does not exist: %1").arg(path));
+                    setStatus(QStringLiteral("Error"));
+                    m_startingSnapshot = {};
+                    return false;
+                }
+            }
         }
         if (!command.isValid()) {
             Q_EMIT errorOccurred(QStringLiteral("Invalid launch command for player %1: %2")
@@ -1315,6 +1324,11 @@ bool SessionRunner::setupSessionResources()
             for (const QString &directory :
                  applicationAccessDirectories(m_startingSnapshot.launchCommands.at(i), compositorHome)) {
                 addPassthrough(directory);
+            }
+        }
+        if (i < m_startingSnapshot.launchCommands.size()) {
+            for (const QString &path : m_startingSnapshot.launchCommands.at(i).readOnlyPaths) {
+                addPassthrough(path);
             }
         }
 
