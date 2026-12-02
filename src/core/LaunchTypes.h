@@ -56,6 +56,7 @@ struct LaunchCommand
     QStringList arguments;
     QString workingDirectory;
     QStringList environment; ///< KEY=VALUE pairs set for the program (applied with env(1) inside the sandbox)
+    QStringList readOnlyPaths; ///< host paths the program needs read-only; those below the desktop home are bound into the player's sandbox
     QString errorMessage;
 
     bool isValid() const

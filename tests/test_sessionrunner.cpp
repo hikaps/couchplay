@@ -291,6 +291,8 @@ private Q_SLOTS:
     void testApplyLaunchOverrides();
     void testLauncherOverrideFillsEmptyPlayers();
     void testCommandOverrideRunsForEveryPlayer();
+    void testCommandOverrideMountsPathsForEveryPlayer();
+    void testCommandOverrideMissingMountFails();
     void testEmptyLauncherWithoutOverrideFails();
     void testSunshineGamepadUniqGroupsDevices();
     void testSunshineGamepadSingleStreamerFallback();
@@ -1347,6 +1349,41 @@ void TestSessionRunner::testCommandOverrideRunsForEveryPlayer()
     }
     QVERIFY(m_sessionManager->currentProfile().instances.at(0).presetId.isEmpty());
     m_runner->stop();
+}
+
+void TestSessionRunner::testCommandOverrideMountsPathsForEveryPlayer()
+{
+    twoPlayerPreset(QStringLiteral("Emu"));
+    m_sessionManager->setInstancePreset(0, QString());
+    m_sessionManager->setInstancePreset(1, QString());
+    const QString runner = QDir::homePath() + QStringLiteral("/tools/proton");
+    QVERIFY(QDir().mkpath(runner));
+    m_runner->setCommandOverride({{QStringLiteral("argv"), QStringList{QStringLiteral("/usr/bin/true")}},
+                                  {QStringLiteral("mounts"), QStringList{runner}}});
+    QVERIFY(m_runner->start());
+    QTRY_COMPARE(m_log.configs.size(), 2);
+    for (int i = 0; i < 2; ++i) {
+        const QList<SandboxMount> mounts = m_runner->m_instanceMounts.value(i);
+        QCOMPARE(mounts.size(), 1);
+        QCOMPARE(mounts.constFirst().kind, SandboxMount::RoBind);
+        QCOMPARE(mounts.constFirst().source, runner);
+        QCOMPARE(mounts.constFirst().target, runner);
+    }
+    m_runner->stop();
+}
+
+void TestSessionRunner::testCommandOverrideMissingMountFails()
+{
+    twoPlayerPreset(QStringLiteral("Emu"));
+    m_sessionManager->setInstancePreset(0, QString());
+    m_sessionManager->setInstancePreset(1, QString());
+    m_runner->setCommandOverride({{QStringLiteral("argv"), QStringList{QStringLiteral("/usr/bin/true")}},
+                                  {QStringLiteral("mounts"), QStringList{QDir::homePath() + QStringLiteral("/nope")}}});
+    QSignalSpy errorSpy(m_runner, &SessionRunner::errorOccurred);
+    QVERIFY(!m_runner->start());
+    QVERIFY(!errorSpy.isEmpty());
+    QVERIFY(errorSpy.constLast().constFirst().toString().startsWith(QStringLiteral("--mount path does not exist")));
+    QVERIFY(m_log.configs.isEmpty());
 }
 
 void TestSessionRunner::testEmptyLauncherWithoutOverrideFails()
