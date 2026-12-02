@@ -1449,12 +1449,12 @@ bool SessionRunner::setupSessionResources()
             }
             const QString source = QDir::cleanPath(dir.path);
             QString target;
+            QString targetAlias;
             if (preset.id == QStringLiteral("command")
                 && (dir.mode == QStringLiteral("bind") || dir.mode == QStringLiteral("overlay"))) {
                 // A command is started at the real path of its files, so writable mounts replace that very path
                 target = source;
             } else {
-                QString targetAlias;
                 if (dir.mode == QStringLiteral("copy") && mapping.kind == HomePathKind::External) {
                     targetAlias = QStringLiteral(".couchplay/copies/")
                         + PlayerFiles::dataDirectoryStagingSlug(dir.path, compositorHome);
