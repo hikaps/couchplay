@@ -15,6 +15,7 @@
         "--talk-name=org.kde.KWin",
         "--talk-name=org.kde.kglobalaccel",
         "--talk-name=org.freedesktop.Flatpak",
+        "--talk-name=org.freedesktop.ScreenSaver",
         "--own-name=com.github.CouchPlay",
         "--system-talk-name=org.freedesktop.login1",
         "--filesystem=~/.local/share/applications:rw",
