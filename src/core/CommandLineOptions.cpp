@@ -135,13 +135,13 @@ CommandLineRequest CommandLineOptions::parse(const QStringList &arguments, QStri
             request.commandEnv.append(arguments.at(++index));
         } else if (argument == QStringLiteral("--cwd")) {
             if (!request.commandDir.isEmpty() || index + 1 >= arguments.size()
-                || !QDir::isAbsolutePath(arguments.at(index + 1))) {
+                || !arguments.at(index + 1).startsWith(QLatin1Char('/'))) {
                 fail(QStringLiteral("--cwd requires exactly one absolute directory"));
                 return {};
             }
             request.commandDir = arguments.at(++index);
         } else if (argument == QStringLiteral("--mount")) {
-            if (index + 1 >= arguments.size() || !QDir::isAbsolutePath(arguments.at(index + 1))) {
+            if (index + 1 >= arguments.size() || !arguments.at(index + 1).startsWith(QLatin1Char('/'))) {
                 fail(QStringLiteral("--mount requires an absolute path"));
                 return {};
             }

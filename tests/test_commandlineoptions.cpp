@@ -215,6 +215,10 @@ private Q_SLOTS:
 
 
         const QList<QStringList> invalid = {
+            {QStringLiteral("--quick"), QStringLiteral("2"), QStringLiteral("--mount"), QStringLiteral(":/icons"),
+             QStringLiteral("--"), QStringLiteral("game")},
+            {QStringLiteral("--quick"), QStringLiteral("2"), QStringLiteral("--cwd"), QStringLiteral(":/icons"),
+             QStringLiteral("--"), QStringLiteral("game")},
             {QStringLiteral("--quick"), QStringLiteral("2"), QStringLiteral("--mount"), QStringLiteral("relative"),
              QStringLiteral("--"), QStringLiteral("game")},
             {QStringLiteral("--quick"), QStringLiteral("2"), QStringLiteral("--mount")},
