@@ -206,15 +206,20 @@ private Q_SLOTS:
         QCOMPARE(request.commandDir, QStringLiteral("/games/foo"));
         QCOMPARE(request.commandVariant().value(QStringLiteral("argv")).toStringList(), request.command);
         request = parse({QStringLiteral("--quick"), QStringLiteral("2"), QStringLiteral("--mount"),
-                         QStringLiteral("/a/runner"), QStringLiteral("--mount"), QStringLiteral("/b/game"),
-                         QStringLiteral("--"), QStringLiteral("umu-run")},
+                         QStringLiteral("/a/runner"), QStringLiteral("--mount"), QStringLiteral("/b/game:overlay"),
+                         QStringLiteral("--mount"), QStringLiteral("/c/shared:rw"), QStringLiteral("--mount"),
+                         QStringLiteral("/d/odd:name"), QStringLiteral("--"), QStringLiteral("umu-run")},
                         &error);
         QVERIFY2(error.isEmpty(), qPrintable(error));
-        QCOMPARE(request.commandMounts, (QStringList{QStringLiteral("/a/runner"), QStringLiteral("/b/game")}));
+        // "MODE:PATH"; a colon that is not :ro/:rw/:overlay stays part of the path
+        QCOMPARE(request.commandMounts,
+                 (QStringList{QStringLiteral("ro:/a/runner"), QStringLiteral("overlay:/b/game"),
+                              QStringLiteral("rw:/c/shared"), QStringLiteral("ro:/d/odd:name")}));
         QCOMPARE(request.commandVariant().value(QStringLiteral("mounts")).toStringList(), request.commandMounts);
 
-
         const QList<QStringList> invalid = {
+            {QStringLiteral("--quick"), QStringLiteral("2"), QStringLiteral("--mount"), QStringLiteral("/a"),
+             QStringLiteral("--mount"), QStringLiteral("/a/:overlay"), QStringLiteral("--"), QStringLiteral("game")},
             {QStringLiteral("--quick"), QStringLiteral("2"), QStringLiteral("--mount"), QStringLiteral(":/icons"),
              QStringLiteral("--"), QStringLiteral("game")},
             {QStringLiteral("--quick"), QStringLiteral("2"), QStringLiteral("--cwd"), QStringLiteral(":/icons"),
