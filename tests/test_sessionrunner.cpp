@@ -294,6 +294,9 @@ private Q_SLOTS:
     void testCommandOverrideRunsForEveryPlayer();
     void testCommandOverrideMountsPathsForEveryPlayer();
     void testCommandOverrideMissingMountFails();
+    void testCommandOverrideMountModes();
+    void testCommandOverrideWritableMountKeepsOutsideHomePath();
+    void testCommandOverrideWritableMountNeedsFolder();
     void testEmptyLauncherWithoutOverrideFails();
     void testSunshineGamepadUniqGroupsDevices();
     void testSunshineGamepadSingleStreamerFallback();
@@ -1388,7 +1391,7 @@ void TestSessionRunner::testCommandOverrideMountsPathsForEveryPlayer()
     const QString runner = QDir::homePath() + QStringLiteral("/tools/proton");
     QVERIFY(QDir().mkpath(runner));
     m_runner->setCommandOverride({{QStringLiteral("argv"), QStringList{QStringLiteral("/usr/bin/true")}},
-                                  {QStringLiteral("mounts"), QStringList{runner}}});
+                                  {QStringLiteral("mounts"), QStringList{QStringLiteral("ro:") + runner}}});
     QVERIFY(m_runner->start());
     QTRY_COMPARE(m_log.configs.size(), 2);
     for (int i = 0; i < 2; ++i) {
@@ -1407,11 +1410,83 @@ void TestSessionRunner::testCommandOverrideMissingMountFails()
     m_sessionManager->setInstancePreset(0, QString());
     m_sessionManager->setInstancePreset(1, QString());
     m_runner->setCommandOverride({{QStringLiteral("argv"), QStringList{QStringLiteral("/usr/bin/true")}},
-                                  {QStringLiteral("mounts"), QStringList{QDir::homePath() + QStringLiteral("/nope")}}});
+                                  {QStringLiteral("mounts"), QStringList{QStringLiteral("ro:") + QDir::homePath() + QStringLiteral("/nope")}}});
     QSignalSpy errorSpy(m_runner, &SessionRunner::errorOccurred);
     QVERIFY(!m_runner->start());
     QVERIFY(!errorSpy.isEmpty());
     QVERIFY(errorSpy.constLast().constFirst().toString().startsWith(QStringLiteral("--mount path does not exist")));
+    QVERIFY(m_log.configs.isEmpty());
+}
+
+void TestSessionRunner::testCommandOverrideMountModes()
+{
+    twoPlayerPreset(QStringLiteral("Emu"));
+    m_sessionManager->setInstancePreset(0, QString());
+    m_sessionManager->setInstancePreset(1, QString());
+    const QString shared = QDir::homePath() + QStringLiteral("/shared");
+    const QString game = QDir::homePath() + QStringLiteral("/game");
+    QVERIFY(QDir().mkpath(shared));
+    QVERIFY(QDir().mkpath(game));
+    m_runner->setCommandOverride({{QStringLiteral("argv"), QStringList{QStringLiteral("/usr/bin/true")}},
+                                  {QStringLiteral("mounts"), QStringList{QStringLiteral("rw:") + shared, QStringLiteral("overlay:") + game}}});
+    QVERIFY(m_runner->start());
+    QTRY_COMPARE(m_log.configs.size(), 2);
+    QSet<QString> uppers;
+    for (int i = 0; i < 2; ++i) {
+        const QList<SandboxMount> mounts = m_runner->m_instanceMounts.value(i);
+        QCOMPARE(mounts.size(), 2);
+        QCOMPARE(mounts.at(0).kind, SandboxMount::Bind);
+        QCOMPARE(mounts.at(0).source, shared);
+        QCOMPARE(mounts.at(0).target, shared);
+        QCOMPARE(mounts.at(1).kind, SandboxMount::Overlay);
+        QCOMPARE(mounts.at(1).source, game);
+        QCOMPARE(mounts.at(1).target, game);
+        // Each player writes to a layer of its own
+        const QString player = m_log.configs.at(i).value(QStringLiteral("player")).toString();
+        QVERIFY(mounts.at(1).upper.startsWith(PlayerStore::layerDir(player, game)));
+        uppers.insert(mounts.at(1).upper);
+    }
+    QCOMPARE(uppers.size(), 2);
+    m_runner->stop();
+}
+
+void TestSessionRunner::testCommandOverrideWritableMountKeepsOutsideHomePath()
+{
+    twoPlayerPreset(QStringLiteral("Emu"));
+    m_sessionManager->setInstancePreset(0, QString());
+    m_sessionManager->setInstancePreset(1, QString());
+    QTemporaryDir outside; // not below the (temporary) home
+    QVERIFY(outside.isValid());
+    const QString game = QDir::cleanPath(outside.path());
+    m_runner->setCommandOverride({{QStringLiteral("argv"), QStringList{QStringLiteral("/usr/bin/true")}},
+                                  {QStringLiteral("mounts"), QStringList{QStringLiteral("overlay:") + game}}});
+    QVERIFY(m_runner->start());
+    QTRY_COMPARE(m_log.configs.size(), 2);
+    for (int i = 0; i < 2; ++i) {
+        const QList<SandboxMount> mounts = m_runner->m_instanceMounts.value(i);
+        QCOMPARE(mounts.size(), 1);
+        QCOMPARE(mounts.constFirst().kind, SandboxMount::Overlay);
+        QCOMPARE(mounts.constFirst().source, game);
+        QCOMPARE(mounts.constFirst().target, game);
+    }
+    m_runner->stop();
+}
+
+void TestSessionRunner::testCommandOverrideWritableMountNeedsFolder()
+{
+    twoPlayerPreset(QStringLiteral("Emu"));
+    m_sessionManager->setInstancePreset(0, QString());
+    m_sessionManager->setInstancePreset(1, QString());
+    const QString file = QDir::homePath() + QStringLiteral("/not-a-folder");
+    QFile fixture(file);
+    QVERIFY(fixture.open(QIODevice::WriteOnly));
+    fixture.close();
+    m_runner->setCommandOverride({{QStringLiteral("argv"), QStringList{QStringLiteral("/usr/bin/true")}},
+                                  {QStringLiteral("mounts"), QStringList{QStringLiteral("overlay:") + file}}});
+    QSignalSpy errorSpy(m_runner, &SessionRunner::errorOccurred);
+    QVERIFY(!m_runner->start());
+    QVERIFY(!errorSpy.isEmpty());
+    QVERIFY(errorSpy.constLast().constFirst().toString().contains(QStringLiteral("needs a folder")));
     QVERIFY(m_log.configs.isEmpty());
 }
 

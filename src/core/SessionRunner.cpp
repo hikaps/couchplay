@@ -524,7 +524,7 @@ bool SessionRunner::start()
             }
             command = m_presetManager->buildLaunchCommand(preset, profile.instances[i].gameSelection);
         } else {
-            // A command from the command line is not a launcher: no integrations, data directories or game
+            // A command from the command line is not a launcher: no integrations or game, only --mount directories
             preset.id = QStringLiteral("command");
             preset.name = QStringLiteral("Command");
             preset.command = commandArgv.constFirst();
@@ -532,14 +532,30 @@ bool SessionRunner::start()
             command.arguments = commandArgv.mid(1);
             command.workingDirectory = m_commandOverride.value(QStringLiteral("cwd")).toString();
             command.environment = m_commandOverride.value(QStringLiteral("env")).toStringList();
-            command.readOnlyPaths = m_commandOverride.value(QStringLiteral("mounts")).toStringList();
-            for (const QString &path : std::as_const(command.readOnlyPaths)) {
+            // --mount entries are "MODE:PATH" with MODE ro, rw or overlay: read-only, shared read-write, or a private
+            // writable layer per player. They use the same directory modes as a launcher's data directories.
+            for (const QString &entry : m_commandOverride.value(QStringLiteral("mounts")).toStringList()) {
+                const qsizetype colon = entry.indexOf(QLatin1Char(':'));
+                const QString mode = entry.left(colon);
+                const QString path = entry.mid(colon + 1);
+                QString mountError;
                 if (!QFileInfo::exists(path)) {
-                    Q_EMIT errorOccurred(QStringLiteral("--mount path does not exist: %1").arg(path));
+                    mountError = QStringLiteral("--mount path does not exist: %1").arg(path);
+                } else if (mode != QStringLiteral("ro") && !QFileInfo(path).isDir()) {
+                    mountError = QStringLiteral("--mount %1:%2 needs a folder").arg(mode, path);
+                }
+                if (!mountError.isEmpty()) {
+                    Q_EMIT errorOccurred(mountError);
                     setStatus(QStringLiteral("Error"));
                     m_startingSnapshot = {};
                     return false;
                 }
+                DataDirectory directory;
+                directory.path = path;
+                directory.mode = mode == QStringLiteral("rw") ? QStringLiteral("bind")
+                    : mode == QStringLiteral("overlay")       ? QStringLiteral("overlay")
+                                                              : QStringLiteral("acl");
+                preset.dataDirectories.append(directory);
             }
         }
         if (!command.isValid()) {
@@ -1333,11 +1349,6 @@ bool SessionRunner::setupSessionResources()
                 addPassthrough(directory);
             }
         }
-        if (i < m_startingSnapshot.launchCommands.size()) {
-            for (const QString &path : m_startingSnapshot.launchCommands.at(i).readOnlyPaths) {
-                addPassthrough(path);
-            }
-        }
 
         if (requiresHeroic && m_heroicConfigManager && m_heroicConfigManager->isHeroicDetected()) {
             const auto addGameAccessDirectory = [&](const QString &path) {
@@ -1436,17 +1447,24 @@ bool SessionRunner::setupSessionResources()
                 allSucceeded = false;
                 continue;
             }
-            QString targetAlias;
-            if (dir.mode == QStringLiteral("copy") && mapping.kind == HomePathKind::External) {
-                targetAlias = QStringLiteral(".couchplay/copies/")
-                    + PlayerFiles::dataDirectoryStagingSlug(dir.path, compositorHome);
-            } else if (mapping.kind == HomePathKind::Relative) {
-                targetAlias = mapping.relativePath;
-            } else {
-                targetAlias = QStringLiteral(".couchplay/mounts") + QDir::cleanPath(dir.path);
-            }
             const QString source = QDir::cleanPath(dir.path);
-            const QString target = compositorHome + QLatin1Char('/') + targetAlias;
+            QString target;
+            QString targetAlias;
+            if (preset.id == QStringLiteral("command")
+                && (dir.mode == QStringLiteral("bind") || dir.mode == QStringLiteral("overlay"))) {
+                // A command is started at the real path of its files, so writable mounts replace that very path
+                target = source;
+            } else {
+                if (dir.mode == QStringLiteral("copy") && mapping.kind == HomePathKind::External) {
+                    targetAlias = QStringLiteral(".couchplay/copies/")
+                        + PlayerFiles::dataDirectoryStagingSlug(dir.path, compositorHome);
+                } else if (mapping.kind == HomePathKind::Relative) {
+                    targetAlias = mapping.relativePath;
+                } else {
+                    targetAlias = QStringLiteral(".couchplay/mounts") + QDir::cleanPath(dir.path);
+                }
+                target = compositorHome + QLatin1Char('/') + targetAlias;
+            }
 
             if (dir.mode == QStringLiteral("acl")) {
                 // "Access original folder": read-only at its own path when it lies below the home.

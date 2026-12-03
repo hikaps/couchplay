@@ -142,10 +142,29 @@ CommandLineRequest CommandLineOptions::parse(const QStringList &arguments, QStri
             request.commandDir = arguments.at(++index);
         } else if (argument == QStringLiteral("--mount")) {
             if (index + 1 >= arguments.size() || !arguments.at(index + 1).startsWith(QLatin1Char('/'))) {
-                fail(QStringLiteral("--mount requires an absolute path"));
+                fail(QStringLiteral("--mount requires an absolute path, optionally followed by :ro, :rw or :overlay"));
                 return {};
             }
-            request.commandMounts.append(arguments.at(++index));
+            // PATH[:ro|:rw|:overlay]; a colon that is not one of these suffixes belongs to the path
+            const QString value = arguments.at(++index);
+            QString path = value;
+            QString mode = QStringLiteral("ro");
+            const qsizetype colon = value.lastIndexOf(QLatin1Char(':'));
+            if (colon > 0) {
+                const QString suffix = value.mid(colon + 1);
+                if (suffix == QStringLiteral("ro") || suffix == QStringLiteral("rw") || suffix == QStringLiteral("overlay")) {
+                    path = value.left(colon);
+                    mode = suffix;
+                }
+            }
+            path = QDir::cleanPath(path);
+            for (const QString &existing : std::as_const(request.commandMounts)) {
+                if (existing.mid(existing.indexOf(QLatin1Char(':')) + 1) == path) {
+                    fail(QStringLiteral("--mount %1 is given more than once").arg(path));
+                    return {};
+                }
+            }
+            request.commandMounts.append(mode + QLatin1Char(':') + path);
         } else if (argument == QStringLiteral("--player-info")) {
             if (!request.playerInfo.isEmpty() || index + 1 >= arguments.size() || arguments.at(index + 1).isEmpty()
                 || arguments.at(index + 1).startsWith(QLatin1Char('-'))) {
