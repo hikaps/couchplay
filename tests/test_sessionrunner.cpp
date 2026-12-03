@@ -1477,8 +1477,12 @@ void TestSessionRunner::testCommandOverrideWritableMountNeedsFolder()
     twoPlayerPreset(QStringLiteral("Emu"));
     m_sessionManager->setInstancePreset(0, QString());
     m_sessionManager->setInstancePreset(1, QString());
+    const QString file = QDir::homePath() + QStringLiteral("/not-a-folder");
+    QFile fixture(file);
+    QVERIFY(fixture.open(QIODevice::WriteOnly));
+    fixture.close();
     m_runner->setCommandOverride({{QStringLiteral("argv"), QStringList{QStringLiteral("/usr/bin/true")}},
-                                  {QStringLiteral("mounts"), QStringList{QStringLiteral("overlay:/usr/bin/true")}}});
+                                  {QStringLiteral("mounts"), QStringList{QStringLiteral("overlay:") + file}}});
     QSignalSpy errorSpy(m_runner, &SessionRunner::errorOccurred);
     QVERIFY(!m_runner->start());
     QVERIFY(!errorSpy.isEmpty());
